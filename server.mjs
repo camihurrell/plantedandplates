@@ -51,7 +51,8 @@ export function quota(profile,now=new Date()) {
 async function profileData(profile) {
   const db=sql(), q=quota(profile);
   const usage=await db`SELECT calls FROM pp_usage WHERE user_id=${profile.user_id} AND bucket=${q.bucket}`;
-  return {name:profile.name,email:profile.email,paid:profile.paid || profile.is_demo,demo:profile.is_demo,pantry:profile.pantry,preferences:profile.preferences,remaining:Math.max(0,q.limit-(usage[0]?.calls||0)),limit:q.limit};
+  const subscriptions=await db`SELECT status,current_period_end,cancel_at_period_end FROM pp_subscriptions WHERE user_id=${profile.user_id} AND status IN ('active','trialing','past_due','unpaid') ORDER BY updated_at DESC LIMIT 1`;
+  return {name:profile.name,email:profile.email,paid:profile.paid || profile.is_demo,demo:profile.is_demo,subscriptionActive:subscriptions.length>0,subscription:subscriptions[0]||null,pantry:profile.pantry,preferences:profile.preferences,remaining:Math.max(0,q.limit-(usage[0]?.calls||0)),limit:q.limit};
 }
 async function createRecipe(user,profile,data,dessertsOnly=false) {
   if(!process.env.OPENAI_API_KEY) throw new HttpError(503,'The recipe kitchen is temporarily unavailable. Please try again later.','AI_NOT_CONFIGURED');
@@ -335,7 +336,7 @@ export default async function handler(req,res) {
       const rows=await db`SELECT * FROM pp_profiles WHERE user_id=${user.id}`;output=await profileData(rows[0]);
     }
     if(action==='portal'){
-      const rows=await db`SELECT customer_id FROM pp_subscriptions WHERE user_id=${user.id} AND status IN ('active','trialing') AND customer_id IS NOT NULL ORDER BY updated_at DESC LIMIT 1`;
+      const rows=await db`SELECT customer_id FROM pp_subscriptions WHERE user_id=${user.id} AND status IN ('active','trialing','past_due','unpaid') AND customer_id IS NOT NULL ORDER BY updated_at DESC LIMIT 1`;
       if(!rows.length)throw new HttpError(404,'No active subscription was found for this account.','SUBSCRIPTION_NOT_FOUND');
       const portal=await stripe().billingPortal.sessions.create({customer:rows[0].customer_id,return_url:APP_URL+'/kitchen.html#pass'});
       output={url:portal.url};

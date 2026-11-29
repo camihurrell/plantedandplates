@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import Stripe from 'stripe';
 import { sql, ensureSchema, ensureProfile } from './db.mjs';
-import { PASS_CENTS, FREE_RECIPES, DAILY_PAID_RECIPES, cleanText, ingredientList, validPreferences, recipeSchema, recipeCollectionSchema, dessertCollectionSchema, validateRecipeCollection, validateDessertCollection, farmRows } from './domain.mjs';
+import { FREE_RECIPES, DAILY_PAID_RECIPES, cleanText, ingredientList, validPreferences, recipeSchema, recipeCollectionSchema, dessertCollectionSchema, validateRecipeCollection, validateDessertCollection, farmRows } from './domain.mjs';
 
 const APP_URL = process.env.APP_URL || 'https://plantedandplates.vercel.app';
 let keySet, stripeClient;
@@ -218,18 +218,39 @@ async function farmSearch(user,data) {
   const answer={center,radius,farms:farmRows(result.elements||[],center,radius),checkedAt:new Date().toISOString(),source,note:'Distances are straight-line miles. Community listings may be incomplete; check current opening hours and produce with each farm.'};
   await cache(searchKey,answer,86400);return answer;
 }
-export function paymentBelongsTo(session,userId) {return session.mode==='payment' && session.client_reference_id===userId && session.metadata?.user_id===userId && session.amount_total===PASS_CENTS && session.currency==='usd' && session.payment_status==='paid';}
-async function syncPayment(session,userId) {
-  if(!paymentBelongsTo(session,userId))throw new HttpError(400,'This checkout has not completed for your account.','PAYMENT_NOT_COMPLETE');
-  const intent=typeof session.payment_intent==='string'?session.payment_intent:session.payment_intent?.id;
-  if(!intent)throw new HttpError(400,'Payment confirmation is not ready. Please try again.');
-  const charge=typeof session.payment_intent==='object'?session.payment_intent?.latest_charge:null;
+export function subscriptionBelongsTo(session,userId) {
+  return session.mode==='subscription' && session.client_reference_id===userId &&
+    session.metadata?.user_id===userId && !!session.subscription &&
+    ['paid','no_payment_required'].includes(session.payment_status);
+}
+async function refreshPaidEntitlement(userId) {
   const db=sql();
-  if(charge && typeof charge==='object' && charge.refunded)await db`INSERT INTO pp_refunds(payment_intent) VALUES (${intent}) ON CONFLICT DO NOTHING`;
-  await db.transaction([
-    db`INSERT INTO pp_payments(session_id,user_id,payment_intent) VALUES (${session.id},${userId},${intent}) ON CONFLICT(session_id) DO NOTHING`,
-    db`UPDATE pp_profiles SET paid=is_demo OR EXISTS(SELECT 1 FROM pp_payments p WHERE p.user_id=pp_profiles.user_id AND NOT EXISTS(SELECT 1 FROM pp_refunds r WHERE r.payment_intent=p.payment_intent)) WHERE user_id=${userId}`
-  ]);
+  await db`UPDATE pp_profiles SET paid=is_demo
+    OR EXISTS(SELECT 1 FROM pp_payments p WHERE p.user_id=pp_profiles.user_id
+      AND NOT EXISTS(SELECT 1 FROM pp_refunds r WHERE r.payment_intent=p.payment_intent))
+    OR EXISTS(SELECT 1 FROM pp_subscriptions s WHERE s.user_id=pp_profiles.user_id
+      AND s.status IN ('active','trialing'))
+    WHERE user_id=${userId}`;
+}
+async function syncSubscription(subscription,userId) {
+  if(!subscription || subscription.metadata?.user_id!==userId)
+    throw new HttpError(400,'This subscription does not belong to your account.','SUBSCRIPTION_NOT_OWNED');
+  const db=sql();
+  const periodEnd=subscription.current_period_end ? new Date(subscription.current_period_end*1000).toISOString() : null;
+  await db`INSERT INTO pp_subscriptions(stripe_subscription_id,user_id,status,current_period_end,cancel_at_period_end,updated_at)
+    VALUES (${subscription.id},${userId},${subscription.status},${periodEnd},${subscription.cancel_at_period_end===true},now())
+    ON CONFLICT(stripe_subscription_id) DO UPDATE SET status=EXCLUDED.status,current_period_end=EXCLUDED.current_period_end,
+      cancel_at_period_end=EXCLUDED.cancel_at_period_end,updated_at=now()
+    WHERE pp_subscriptions.user_id=EXCLUDED.user_id`;
+  await refreshPaidEntitlement(userId);
+}
+async function syncCheckoutSession(session,userId) {
+  if(!subscriptionBelongsTo(session,userId))
+    throw new HttpError(400,'Your subscription checkout has not completed for this account.','CHECKOUT_NOT_COMPLETE');
+  const subscriptionId=typeof session.subscription==='string'?session.subscription:session.subscription?.id;
+  if(!subscriptionId)throw new HttpError(400,'Subscription confirmation is not ready. Please try again.');
+  const subscription=await stripe().subscriptions.retrieve(subscriptionId);
+  await syncSubscription(subscription,userId);
 }
 async function webhook(req) {
   if(!process.env.STRIPE_WEBHOOK_SECRET)throw new HttpError(503,'Payment updates are not connected yet.');
@@ -239,18 +260,24 @@ async function webhook(req) {
   await ensureSchema();const db=sql();
   if(['checkout.session.completed','checkout.session.async_payment_succeeded'].includes(event.type)){
     const session=event.data.object;
-    if(session.payment_status==='paid' && session.metadata?.user_id){
+    if(session.mode==='subscription' && session.metadata?.user_id){
       const owner=await db`SELECT user_id FROM pp_profiles WHERE user_id=${session.metadata.user_id}`;
-      if(owner.length) await syncPayment(session,owner[0].user_id);
+      if(owner.length) await syncCheckoutSession(session,owner[0].user_id);
+    }
+  }
+  if(['customer.subscription.created','customer.subscription.updated','customer.subscription.deleted'].includes(event.type)){
+    const subscription=event.data.object,userId=subscription.metadata?.user_id;
+    if(userId){
+      const owner=await db`SELECT user_id FROM pp_profiles WHERE user_id=${userId}`;
+      if(owner.length)await syncSubscription(subscription,owner[0].user_id);
     }
   }
   if(event.type==='charge.refunded'){
     const charge=event.data.object;
     if(charge.payment_intent && charge.amount_refunded>=charge.amount){
-      await db.transaction([
-        db`INSERT INTO pp_refunds(payment_intent) VALUES (${charge.payment_intent}) ON CONFLICT DO NOTHING`,
-        db`UPDATE pp_profiles SET paid=is_demo OR EXISTS(SELECT 1 FROM pp_payments p WHERE p.user_id=pp_profiles.user_id AND NOT EXISTS(SELECT 1 FROM pp_refunds r WHERE r.payment_intent=p.payment_intent)) WHERE user_id IN(SELECT user_id FROM pp_payments WHERE payment_intent=${charge.payment_intent})`
-      ]);
+      const owners=await db`SELECT user_id FROM pp_payments WHERE payment_intent=${charge.payment_intent}`;
+      await db`INSERT INTO pp_refunds(payment_intent) VALUES (${charge.payment_intent}) ON CONFLICT DO NOTHING`;
+      for(const owner of owners)await refreshPaidEntitlement(owner.user_id);
     }
   }
   return {received:true};
@@ -262,7 +289,7 @@ export default async function handler(req,res) {
     const methods={health:['GET'],webhook:['POST'],profile:['GET'],pantry:['PUT'],generate:['POST'],'generate-desserts':['POST'],recipes:['GET','PATCH','DELETE'],farms:['POST'],checkout:['POST'],confirm:['POST']};
     if(!methods[action])throw new HttpError(404,'That kitchen feature could not be found.');
     if(!methods[action].includes(req.method)){res.setHeader('Allow',methods[action].join(', '));throw new HttpError(405,'That action is not supported.');}
-    if(action==='health'){res.statusCode=200;res.end(JSON.stringify({ai:!!process.env.OPENAI_API_KEY,payments:!!process.env.STRIPE_SECRET_KEY,webhook:!!process.env.STRIPE_WEBHOOK_SECRET,database:!!(process.env.DATABASE_URL||process.env.POSTGRES_URL)}));return;}
+    if(action==='health'){res.statusCode=200;res.end(JSON.stringify({ai:!!process.env.OPENAI_API_KEY,payments:!!(process.env.STRIPE_SECRET_KEY&&process.env.STRIPE_PRICE_ID),webhook:!!process.env.STRIPE_WEBHOOK_SECRET,database:!!(process.env.DATABASE_URL||process.env.POSTGRES_URL)}));return;}
     if(action==='webhook'){res.statusCode=200;res.end(JSON.stringify(await webhook(req)));return;}
     if(req.headers.origin && ![new URL(APP_URL).origin,`https://${process.env.VERCEL_URL}`,`http://localhost:5173`].includes(req.headers.origin))throw new HttpError(403,'This request is not allowed.');
     const user=await authenticate(req),profile=await ensureProfile(user),db=sql();
@@ -286,14 +313,25 @@ export default async function handler(req,res) {
     if(action==='farms')output=await farmSearch(user,await body(req));
     if(action==='checkout'){
       if(profile.paid||profile.is_demo)throw new HttpError(409,'Your Kitchen Pass is already active.');
+      if(!process.env.STRIPE_PRICE_ID)throw new HttpError(503,'The monthly Kitchen Pass price is not configured yet.','PRICE_NOT_CONFIGURED');
+      const price=await stripe().prices.retrieve(process.env.STRIPE_PRICE_ID);
+      if(!price.active||price.currency!=='usd'||price.unit_amount!==1000||price.recurring?.interval!=='month')
+        throw new HttpError(503,'The configured Stripe price must be an active $10 USD monthly recurring price.','INVALID_SUBSCRIPTION_PRICE');
       await reserve(user.id,'checkout:'+new Date().toISOString().slice(0,13),8);
-      const session=await stripe().checkout.sessions.create({mode:'payment',client_reference_id:user.id,customer_email:user.email,metadata:{user_id:user.id},line_items:[{quantity:1,price_data:{currency:'usd',unit_amount:PASS_CENTS,product_data:{name:'Planted & Plated — Founding Kitchen Pass',description:'One-time access to 30 AI recipes per day, saved recipes, pantry and local farm search.'}}}],success_url:APP_URL+'/kitchen.html?checkout=success&session_id={CHECKOUT_SESSION_ID}',cancel_url:APP_URL+'/kitchen.html?checkout=cancelled#pass'});
-      output={url:session.url};
+      const session=await stripe().checkout.sessions.create({
+        ui_mode:'embedded',mode:'subscription',client_reference_id:user.id,customer_email:user.email,
+        metadata:{user_id:user.id},subscription_data:{metadata:{user_id:user.id}},
+        line_items:[{price:price.id,quantity:1}],
+        return_url:APP_URL+'/kitchen.html?checkout=success&session_id={CHECKOUT_SESSION_ID}'
+      });
+      if(!session.client_secret)throw new HttpError(502,'Stripe did not return an embedded checkout session. Please try again.');
+      output={clientSecret:session.client_secret};
     }
     if(action==='confirm'){
       const data=await body(req);if(!/^cs_[a-zA-Z0-9_]+$/.test(data.sessionId||''))throw new HttpError(400,'Invalid checkout reference.');
-      const session=await stripe().checkout.sessions.retrieve(data.sessionId,{expand:['payment_intent.latest_charge']});
-      await syncPayment(session,user.id);const rows=await db`SELECT * FROM pp_profiles WHERE user_id=${user.id}`;output=await profileData(rows[0]);
+      const session=await stripe().checkout.sessions.retrieve(data.sessionId);
+      await syncCheckoutSession(session,user.id);
+      const rows=await db`SELECT * FROM pp_profiles WHERE user_id=${user.id}`;output=await profileData(rows[0]);
     }
     res.statusCode=200;res.end(JSON.stringify(output));
   }catch(error){

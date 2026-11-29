@@ -314,6 +314,7 @@ export default async function handler(req,res) {
     if(action==='checkout'){
       if(profile.paid||profile.is_demo)throw new HttpError(409,'Your Kitchen Pass is already active.');
       if(!process.env.STRIPE_PRICE_ID)throw new HttpError(503,'The monthly Kitchen Pass price is not configured yet.','PRICE_NOT_CONFIGURED');
+      if(!/^pk_(test|live)_/.test(process.env.STRIPE_PUBLISHABLE_KEY||''))throw new HttpError(503,'The Stripe publishable key is not configured yet.','PUBLISHABLE_KEY_NOT_CONFIGURED');
       const price=await stripe().prices.retrieve(process.env.STRIPE_PRICE_ID);
       if(!price.active||price.currency!=='usd'||price.unit_amount!==1000||price.recurring?.interval!=='month')
         throw new HttpError(503,'The configured Stripe price must be an active $10 USD monthly recurring price.','INVALID_SUBSCRIPTION_PRICE');
@@ -325,7 +326,7 @@ export default async function handler(req,res) {
         return_url:APP_URL+'/kitchen.html?checkout=success&session_id={CHECKOUT_SESSION_ID}'
       });
       if(!session.client_secret)throw new HttpError(502,'Stripe did not return an embedded checkout session. Please try again.');
-      output={clientSecret:session.client_secret};
+      output={clientSecret:session.client_secret,publishableKey:process.env.STRIPE_PUBLISHABLE_KEY};
     }
     if(action==='confirm'){
       const data=await body(req);if(!/^cs_[a-zA-Z0-9_]+$/.test(data.sessionId||''))throw new HttpError(400,'Invalid checkout reference.');

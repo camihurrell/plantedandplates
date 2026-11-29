@@ -317,7 +317,7 @@ export default async function handler(req,res) {
       if(!process.env.STRIPE_PRICE_ID)throw new HttpError(503,'The monthly Kitchen Pass price is not configured yet.','PRICE_NOT_CONFIGURED');
       if(!/^pk_(test|live)_/.test(process.env.STRIPE_PUBLISHABLE_KEY||''))throw new HttpError(503,'The Stripe publishable key is not configured yet.','PUBLISHABLE_KEY_NOT_CONFIGURED');
       const price=await stripe().prices.retrieve(process.env.STRIPE_PRICE_ID);
-      if(!price.active||price.currency!=='usd'||price.unit_amount!==1000||price.recurring?.interval!=='month')
+      if(!price.active||price.currency!=='usd'||price.unit_amount!==1000||price.recurring?.interval!=='month'||price.recurring?.interval_count!==1)
         throw new HttpError(503,'The configured Stripe price must be an active $10 USD monthly recurring price.','INVALID_SUBSCRIPTION_PRICE');
       await reserve(user.id,'checkout:'+new Date().toISOString().slice(0,13),8);
       const session=await stripe().checkout.sessions.create({

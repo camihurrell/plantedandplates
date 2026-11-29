@@ -2,7 +2,7 @@ import { authReady, getUser, getToken, openAuth } from './auth.js';
 const $=selector=>document.querySelector(selector);
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const params=new URLSearchParams(location.search);
-let accountId=null,profile=null,recipes=[],activeRecipe=null,loadingAccount=false,farmMapInstance=null;
+let accountId=null,profile=null,recipes=[],activeRecipe=null,loadingAccount=false,farmMapInstance=null,embeddedCheckout=null;
 function note(text){$('#app-message').textContent=text;$('#app-message').hidden=!text;}
 async function api(action,method='GET',data){
   const owner=getUser()?.id;
@@ -30,14 +30,14 @@ function paintProfile(){
   $('#recipe-allowance').textContent=profile.paid?`${profile.remaining} of ${profile.limit} recipes left today. Resets at midnight UTC.`:`${profile.remaining} of ${profile.limit} free recipes remaining.`;
   $('#checkout-button').disabled=profile.paid;
   $('#checkout-button').textContent=profile.paid?'Your Kitchen Pass is active ✓':'Get my Kitchen Pass →';
-  $('#pass-status').textContent=profile.demo?'Full paid access is included in this demo account.':profile.paid?'You’re all set. Make yourself at home.':'Secure checkout with Stripe. $5, paid once.';
+  $('#pass-status').textContent=profile.demo?'Full paid access is included in this demo account.':profile.paid?'You’re all set. Make yourself at home.':'Secure monthly checkout with Stripe. $10 USD per month. Cancel any time.';
 }
 function paintPantry(){
   $('#pantry-count').textContent=profile.pantry.length;
   $('#pantry-chips').replaceChildren(...profile.pantry.map(item=>{const chip=document.createElement('span');chip.textContent=item;return chip;}));
 }
 async function loadAccount(user){
-  if(!user){accountId=null;profile=null;recipes=[];activeRecipe=null;$('#account-gate').hidden=false;$('#kitchen-app').hidden=false;$('#welcome').textContent='Your next good meal starts here.';$('#plan-label').textContent='Explore your kitchen';$('#generated-recipe').replaceChildren();$('#recipe-box').replaceChildren();$('#farm-list').replaceChildren();$('#farm-map').replaceChildren();$('#pantry-items').value='';$('#cook-ingredients').value=params.get('ingredients')||'';$('#farm-location').value=params.get('location')||'';$('#cook-avoid').value='';$('#cook-request').value='';$('#cook-diet').value='Any';$('#cook-servings').value='2';$('#cook-minutes').value='30';$('#dessert-ingredients').value='';$('#dessert-servings').value='2';$('#dessert-minutes').value='30';$('#dessert-diet').value='Any';$('#dessert-avoid').value='';$('#dessert-request').value='';$('#dessert-results').replaceChildren();$('#pantry-chips').replaceChildren();$('#pantry-status').textContent='';$('#farm-status').textContent='';$('#recipe-allowance').textContent='Create an account for your three free recipes.';$('#demo-notice').hidden=true;$('#checkout-button').disabled=false;$('#checkout-button').textContent='Get my Kitchen Pass →';paintRecipes();note('');return;}
+  if(!user){accountId=null;profile=null;recipes=[];activeRecipe=null;$('#account-gate').hidden=false;$('#kitchen-app').hidden=false;$('#welcome').textContent='Your next good meal starts here.';$('#plan-label').textContent='Explore your kitchen';$('#generated-recipe').replaceChildren();$('#recipe-box').replaceChildren();$('#farm-list').replaceChildren();$('#farm-map').replaceChildren();$('#pantry-items').value='';$('#cook-ingredients').value=params.get('ingredients')||'';$('#farm-location').value=params.get('location')||'';$('#cook-avoid').value='';$('#cook-request').value='';$('#cook-diet').value='Any';$('#cook-servings').value='2';$('#cook-minutes').value='30';$('#dessert-ingredients').value='';$('#dessert-servings').value='2';$('#dessert-minutes').value='30';$('#dessert-diet').value='Any';$('#dessert-avoid').value='';$('#dessert-request').value='';$('#dessert-results').replaceChildren();$('#pantry-chips').replaceChildren();$('#pantry-status').textContent='';$('#farm-status').textContent='';$('#recipe-allowance').textContent='Create an account for your three free recipes.';$('#demo-notice').hidden=true;$('#checkout-button').disabled=false;$('#checkout-button').hidden=false;$('#checkout-button').textContent='Get my Kitchen Pass →';$('#stripe-checkout').hidden=true;if(embeddedCheckout){embeddedCheckout.destroy();embeddedCheckout=null;}paintRecipes();note('');return;}
   if(accountId===user.id || loadingAccount)return;
   loadingAccount=true;accountId=user.id;$('#account-gate').hidden=true;$('#kitchen-app').hidden=false;note('Opening your kitchen…');
   try{
@@ -160,7 +160,16 @@ $('#local-form').addEventListener('submit',async event=>{
   }catch(error){$('#farm-status').textContent=error.message;}finally{button.disabled=false;button.textContent='Find local →';}
 });
 $('#checkout-button').addEventListener('click',async()=>{
-  const button=$('#checkout-button');button.disabled=true;$('#pass-status').textContent='Opening secure Stripe checkout…';
-  try{const result=await api('checkout','POST',{});const target=new URL(result.url);if(target.hostname!=='checkout.stripe.com')throw new Error('Checkout could not be opened.');window.location.href=target.href;}
-  catch(error){$('#pass-status').textContent=error.message;button.disabled=false;}
+  const button=$('#checkout-button');button.disabled=true;$('#pass-status').textContent='Preparing secure monthly checkout…';
+  try{
+    if(typeof window.Stripe!=='function')throw new Error('Stripe.js could not load. Please refresh and try again.');
+    const result=await api('checkout','POST',{});
+    if(!result.clientSecret||!result.publishableKey)throw new Error('Stripe embedded checkout is not fully configured.');
+    const stripe=window.Stripe(result.publishableKey);
+    embeddedCheckout=await stripe.initEmbeddedCheckout({clientSecret:result.clientSecret});
+    $('#stripe-checkout').hidden=false;
+    embeddedCheckout.mount('#stripe-checkout');
+    button.hidden=true;
+    $('#pass-status').textContent='Complete your secure $10/month subscription below.';
+  }catch(error){$('#pass-status').textContent=error.message;button.disabled=false;}
 });

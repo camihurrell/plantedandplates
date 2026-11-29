@@ -30,7 +30,7 @@ function paintProfile(){
   $('#recipe-allowance').textContent=profile.paid?`${profile.remaining} of ${profile.limit} recipes left today. Resets at midnight UTC.`:`${profile.remaining} of ${profile.limit} free recipes remaining.`;
   $('#checkout-button').disabled=profile.paid;
   $('#checkout-button').textContent=profile.paid?'Your Kitchen Pass is active ✓':'Get my Kitchen Pass →';
-  $('#manage-subscription-button').hidden=!profile.paid||profile.demo;
+  $('#manage-subscription-button').hidden=!profile.subscriptionActive||profile.demo;
   $('#pass-status').textContent=profile.demo?'Full paid access is included in this demo account.':profile.paid?'You’re all set. Make yourself at home.':'Secure monthly checkout with Stripe. $10 USD per month. Cancel any time.';
 }
 function paintPantry(){

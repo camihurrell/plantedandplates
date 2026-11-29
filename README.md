@@ -12,8 +12,9 @@ recipes, favorites, recipe quotas and payment entitlements live in Neon Postgres
 - Persistent pantry and preferences; recipe history and favorite recipes.
 - Actual mapped farm shops and farmers markets, filtered by 10/25/50/100-mile
   straight-line radius, with source links, directions and supplied listing data.
-- $5 one-time Stripe Checkout; server-confirmed paid access, signed webhook
-  updates, idempotent payment records and full-refund revocation.
+- $10/month Stripe Billing subscription with embedded Checkout; server-confirmed
+  subscription access, signed lifecycle webhooks, and cancellation/expiration revocation.
+  Existing verified one-time Kitchen Pass purchases remain grandfathered.
 - Production build provisions the required demo account when Auth and DB setup
   permits it. No hardcoded login bypass. The normal Neon login handles demo too.
 
@@ -26,8 +27,10 @@ recipes, favorites, recipe quotas and payment entitlements live in Neon Postgres
 | `NEON_AUTH_BASE_URL` | Server configuration | JWT verification; falls back to the public auth URL |
 | `OPENAI_API_KEY` | Secret | Real AI generation |
 | `OPENAI_MODEL` | Config | Optional, defaults to `gpt-4.1-mini` |
-| `STRIPE_SECRET_KEY` | Secret | Stripe-hosted checkout |
-| `STRIPE_WEBHOOK_SECRET` | Secret | Verified asynchronous payment updates |
+| `STRIPE_SECRET_KEY` | Secret | Stripe Billing API |
+| `STRIPE_PUBLISHABLE_KEY` | Config / public-safe | Initializes Stripe.js embedded Checkout; returned by the authenticated API |
+| `STRIPE_PRICE_ID` | Config | Active $10 USD/month recurring Stripe Price ID |
+| `STRIPE_WEBHOOK_SECRET` | Secret | Verified subscription lifecycle updates |
 | `APP_URL` | Config | Production origin, defaults to `https://plantedandplates.vercel.app` |
 
 Never add AI keys, Stripe keys or database connection strings with a `VITE_`
@@ -43,14 +46,21 @@ No API key is needed for the OpenStreetMap farm search.
 3. In Neon → Better Auth → Configure Auth → Domains, allow exactly
    `https://plantedandplates.vercel.app`. Add specific preview origins only when
    needed. Leave normal email verification enabled if desired.
-4. In Stripe, add a webhook destination:
+4. In Stripe, create a Product named **Planted & Plated Kitchen Pass** and an
+   active recurring Price of **$10.00 USD every month**. Copy its `price_...`
+   ID into Vercel as `STRIPE_PRICE_ID`. Add the Stripe publishable key as
+   `STRIPE_PUBLISHABLE_KEY` and the secret API key as `STRIPE_SECRET_KEY`.
+5. Add a Stripe webhook destination:
    `https://plantedandplates.vercel.app/api/app?action=webhook`.
    Subscribe to `checkout.session.completed`,
-   `checkout.session.async_payment_succeeded`, and `charge.refunded`.
-   Store its signing secret as `STRIPE_WEBHOOK_SECRET`.
-5. Redeploy to apply variables and bootstrap the database/demo account.
-   Stripe test keys enable test checkout only; live keys and a completed Stripe
-   account are required to accept actual money. Keep modes consistent.
+   `checkout.session.async_payment_succeeded`, `customer.subscription.created`,
+   `customer.subscription.updated`, and `customer.subscription.deleted`.
+   Keep `charge.refunded` for grandfathered one-time purchases. Store the
+   signing secret as `STRIPE_WEBHOOK_SECRET`.
+6. Redeploy to apply variables and bootstrap the database/demo account.
+   Use Stripe test-mode keys and a test-mode monthly Price for testing. Switch
+   all three Stripe settings (secret, publishable and Price ID) to live mode
+   only when ready to accept real subscriptions.
 
 ## Demo account
 
@@ -70,8 +80,8 @@ Do not mark the demo requirement complete until its normal login is tested.
 
 Install Node.js 22+, run `npm install`, create `.env.local` with your variables,
 then run `npm run dev`. Preview: `http://localhost:5173`.
-`npm test` checks signed JWT authentication, invalid token rejection, payment
-ownership/status/amount checks, quotas, recipe validation and geographic radius.
+`npm test` checks signed JWT authentication, invalid token rejection, subscription
+checkout ownership/completion, quotas, recipe validation and geographic radius.
 `npm run build` creates the deployment assets. The frontend build uses esbuild
 to avoid the previous host's native Rollup signing issue.
 
@@ -85,8 +95,8 @@ Farm mapping coverage can be incomplete. No farm names or stock claims are
 invented. Recipe history currently displays the newest 150 recipes.
 
 All protected requests verify signed Neon JWTs with issuer/audience checks.
-All recipe and pantry queries scope data to the verified account ID. Paid status
-comes from server data and verified Stripe payments, not browser parameters.
+All recipe and pantry queries scope data to the verified account ID. Paid status comes from server data and verified active/trialing Stripe subscriptions
+(or grandfathered verified one-time payments), not browser parameters.
 The publicly shared demo account is for sample data; don't enter private data.
 
 ## Before submitting
@@ -95,7 +105,7 @@ The publicly shared demo account is for sample data; don't enter private data.
 - Confirm pantry and favorites persist after reloading and on a second session.
 - Generate a useful real recipe and test exclusions/servings.
 - Search a known town at two radii and verify source links.
-- Run Stripe test checkout, webhook delivery, and paid-account activation.
+- Run the embedded Stripe test subscription, confirm `active` entitlement, test cancellation/expiration webhook revocation, and verify a fresh free account remains free.
 - Test the already-existing demo login and full feature access.
 - Create genuine test accounts, including a fresh one before the screenshot.
 - Capture Neon users table and prepare the one-page document with live and repo

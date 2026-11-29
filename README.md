@@ -50,14 +50,17 @@ No API key is needed for the OpenStreetMap farm search.
    active recurring Price of **$10.00 USD every month**. Copy its `price_...`
    ID into Vercel as `STRIPE_PRICE_ID`. Add the Stripe publishable key as
    `STRIPE_PUBLISHABLE_KEY` and the secret API key as `STRIPE_SECRET_KEY`.
-5. Add a Stripe webhook destination:
+5. In Stripe Billing settings, enable the Customer Portal and allow customers to
+   update payment methods and cancel subscriptions. The Kitchen Pass page links
+   paid subscribers to this hosted portal for self-service management.
+6. Add a Stripe webhook destination:
    `https://plantedandplates.vercel.app/api/app?action=webhook`.
    Subscribe to `checkout.session.completed`,
    `checkout.session.async_payment_succeeded`, `customer.subscription.created`,
    `customer.subscription.updated`, and `customer.subscription.deleted`.
    Keep `charge.refunded` for grandfathered one-time purchases. Store the
    signing secret as `STRIPE_WEBHOOK_SECRET`.
-6. Redeploy to apply variables and bootstrap the database/demo account.
+7. Redeploy to apply variables and bootstrap the database/demo account.
    Use Stripe test-mode keys and a test-mode monthly Price for testing. Switch
    all three Stripe settings (secret, publishable and Price ID) to live mode
    only when ready to accept real subscriptions.

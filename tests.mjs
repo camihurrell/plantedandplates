@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { Readable } from 'node:stream';
 import { generateKeyPair, exportJWK, SignJWT } from 'jose';
-import { ingredientList, validPreferences, milesBetween, farmRows, validateRecipe, validateRecipeCollection, validateDessertCollection, PASS_CENTS } from './domain.mjs';
-import handler, { authenticate, paymentBelongsTo, quota, rawBody, photonFarmElements } from './server.mjs';
+import { ingredientList, validPreferences, milesBetween, farmRows, validateRecipe, validateRecipeCollection, validateDessertCollection } from './domain.mjs';
+import handler, { authenticate, subscriptionBelongsTo, quota, rawBody, photonFarmElements } from './server.mjs';
 import vercelFunction from './api/app.js';
 
 test('pantry input normalizes duplicates and bounds inputs',()=>{
@@ -41,11 +41,13 @@ test('Photon fallback keeps named OSM farm shops and relevant markets only',()=>
   assert.equal(elements[1].type,'way');
   assert.equal(elements[1].tags.amenity,'marketplace');
 });
-test('payment completion is bound to owner, amount, currency and actual paid status',()=>{
-  const valid={mode:'payment',client_reference_id:'user-a',metadata:{user_id:'user-a'},amount_total:PASS_CENTS,currency:'usd',payment_status:'paid'};
-  assert.equal(paymentBelongsTo(valid,'user-a'),true);
-  assert.equal(paymentBelongsTo(valid,'user-b'),false);
-  for(const change of [{payment_status:'unpaid'},{currency:'eur'},{amount_total:1},{metadata:{user_id:'user-b'}},{mode:'subscription'}])assert.equal(paymentBelongsTo({...valid,...change},'user-a'),false);
+test('subscription checkout completion is bound to the signed-in owner and a paid subscription session',()=>{
+  const valid={mode:'subscription',client_reference_id:'user-a',metadata:{user_id:'user-a'},subscription:'sub_123',payment_status:'paid'};
+  assert.equal(subscriptionBelongsTo(valid,'user-a'),true);
+  assert.equal(subscriptionBelongsTo(valid,'user-b'),false);
+  for(const change of [{payment_status:'unpaid'},{metadata:{user_id:'user-b'}},{mode:'payment'},{subscription:null},{client_reference_id:'user-b'}])
+    assert.equal(subscriptionBelongsTo({...valid,...change},'user-a'),false);
+  assert.equal(subscriptionBelongsTo({...valid,payment_status:'no_payment_required'},'user-a'),true);
 });
 test('demo email alone never grants a paid allowance',()=>{
   assert.equal(quota({email:'demo@demo.com',paid:false,is_demo:false}).limit,3);

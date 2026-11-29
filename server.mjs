@@ -237,9 +237,9 @@ async function syncSubscription(subscription,userId) {
     throw new HttpError(400,'This subscription does not belong to your account.','SUBSCRIPTION_NOT_OWNED');
   const db=sql();
   const periodEnd=subscription.current_period_end ? new Date(subscription.current_period_end*1000).toISOString() : null;
-  await db`INSERT INTO pp_subscriptions(stripe_subscription_id,user_id,status,current_period_end,cancel_at_period_end,updated_at)
-    VALUES (${subscription.id},${userId},${subscription.status},${periodEnd},${subscription.cancel_at_period_end===true},now())
-    ON CONFLICT(stripe_subscription_id) DO UPDATE SET status=EXCLUDED.status,current_period_end=EXCLUDED.current_period_end,
+  await db`INSERT INTO pp_subscriptions(stripe_subscription_id,user_id,customer_id,status,current_period_end,cancel_at_period_end,updated_at)
+    VALUES (${subscription.id},${userId},${typeof subscription.customer==='string'?subscription.customer:subscription.customer?.id||null},${subscription.status},${periodEnd},${subscription.cancel_at_period_end===true},now())
+    ON CONFLICT(stripe_subscription_id) DO UPDATE SET customer_id=EXCLUDED.customer_id,status=EXCLUDED.status,current_period_end=EXCLUDED.current_period_end,
       cancel_at_period_end=EXCLUDED.cancel_at_period_end,updated_at=now()
     WHERE pp_subscriptions.user_id=EXCLUDED.user_id`;
   await refreshPaidEntitlement(userId);
@@ -286,7 +286,7 @@ export default async function handler(req,res) {
   res.setHeader('Cache-Control','no-store');res.setHeader('Content-Type','application/json; charset=utf-8');
   try {
     const url=new URL(req.url,APP_URL),action=url.searchParams.get('action')||'profile';
-    const methods={health:['GET'],webhook:['POST'],profile:['GET'],pantry:['PUT'],generate:['POST'],'generate-desserts':['POST'],recipes:['GET','PATCH','DELETE'],farms:['POST'],checkout:['POST'],confirm:['POST']};
+    const methods={health:['GET'],webhook:['POST'],profile:['GET'],pantry:['PUT'],generate:['POST'],'generate-desserts':['POST'],recipes:['GET','PATCH','DELETE'],farms:['POST'],checkout:['POST'],confirm:['POST'],portal:['POST']};
     if(!methods[action])throw new HttpError(404,'That kitchen feature could not be found.');
     if(!methods[action].includes(req.method)){res.setHeader('Allow',methods[action].join(', '));throw new HttpError(405,'That action is not supported.');}
     if(action==='health'){res.statusCode=200;res.end(JSON.stringify({ai:!!process.env.OPENAI_API_KEY,payments:!!(process.env.STRIPE_SECRET_KEY&&process.env.STRIPE_PRICE_ID),webhook:!!process.env.STRIPE_WEBHOOK_SECRET,database:!!(process.env.DATABASE_URL||process.env.POSTGRES_URL)}));return;}
@@ -333,6 +333,12 @@ export default async function handler(req,res) {
       const session=await stripe().checkout.sessions.retrieve(data.sessionId);
       await syncCheckoutSession(session,user.id);
       const rows=await db`SELECT * FROM pp_profiles WHERE user_id=${user.id}`;output=await profileData(rows[0]);
+    }
+    if(action==='portal'){
+      const rows=await db`SELECT customer_id FROM pp_subscriptions WHERE user_id=${user.id} AND status IN ('active','trialing') AND customer_id IS NOT NULL ORDER BY updated_at DESC LIMIT 1`;
+      if(!rows.length)throw new HttpError(404,'No active subscription was found for this account.','SUBSCRIPTION_NOT_FOUND');
+      const portal=await stripe().billingPortal.sessions.create({customer:rows[0].customer_id,return_url:APP_URL+'/kitchen.html#pass'});
+      output={url:portal.url};
     }
     res.statusCode=200;res.end(JSON.stringify(output));
   }catch(error){

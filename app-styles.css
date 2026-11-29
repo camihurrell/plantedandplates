@@ -5,3 +5,5 @@
 
 .recipe-group{margin:35px 0 50px}.recipe-group-heading{margin:0 0 18px;padding-bottom:16px;border-bottom:1px solid var(--line)}.recipe-group-heading h2{font:400 29px/1.35 'Libre Baskerville',Georgia,serif;margin:10px 0 6px}.recipe-group-heading p{color:var(--muted);line-height:1.6;margin:0}.recipe-group .recipe-sheet{margin:18px 0 28px}.recipe-group .recipe-sheet-top .eyebrow{color:var(--olive)}
 \n.recipe-extras label{display:flex;align-items:center;gap:10px;margin:14px 0;font-weight:500}.recipe-extras input[type=checkbox]{width:17px;height:17px;accent-color:var(--olive);flex:0 0 auto}\n
+/* Stripe embedded checkout */
+.stripe-checkout{width:100%;min-height:560px;margin-top:18px;overflow:hidden}.stripe-checkout iframe{width:100%;min-height:560px;border:0}

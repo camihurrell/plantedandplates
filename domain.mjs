@@ -1,5 +1,5 @@
 export const PASS_CENTS = 500;
-export const FREE_RECIPES = 3;
+export const FREE_RECIPES = 0;
 export const DAILY_PAID_RECIPES = 30;
 export function cleanText(value, max = 300) { return typeof value === 'string' ? value.trim().slice(0, max) : ''; }
 export function ingredientList(value) {

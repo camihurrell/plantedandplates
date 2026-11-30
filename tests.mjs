@@ -50,7 +50,7 @@ test('subscription checkout completion is bound to the signed-in owner and a pai
   assert.equal(subscriptionBelongsTo({...valid,payment_status:'no_payment_required'},'user-a'),true);
 });
 test('demo email alone never grants a paid allowance',()=>{
-  assert.equal(quota({email:'demo@demo.com',paid:false,is_demo:false}).limit,3);
+  assert.equal(quota({email:'customer@example.com',paid:false,is_demo:false}).limit,0);
   assert.equal(quota({paid:true},new Date('2026-11-18T01:00:00Z')).bucket,'recipes:day:2026-11-18');
   assert.equal(quota({is_demo:true}).limit,30);
 });

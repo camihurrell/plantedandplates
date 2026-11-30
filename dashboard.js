@@ -25,9 +25,9 @@ switchTab(params.get('tab')||location.hash.slice(1)||'cook');
 
 function paintProfile(){
   $('#welcome').textContent=profile.name?`Welcome to your kitchen, ${profile.name.split(' ')[0]}.`:'Welcome to your kitchen.';
-  $('#plan-label').textContent=profile.demo?'Demo Kitchen · Full access':profile.paid?'Kitchen Pass':'Free kitchen';
+  $('#plan-label').textContent=profile.demo?'Demo Kitchen · Full access':profile.paid?'Kitchen Pass':'Account · Pass required';
   $('#demo-notice').hidden=!profile.demo;
-  $('#recipe-allowance').textContent=profile.paid?`${profile.remaining} of ${profile.limit} recipes left today. Resets at midnight UTC.`:`${profile.remaining} of ${profile.limit} free recipes remaining.`;
+  $('#recipe-allowance').textContent=profile.paid?`${profile.remaining} of ${profile.limit} recipes left today. Resets at midnight UTC.`:'A $10/month Kitchen Pass is required to generate recipes.';
   $('#checkout-button').disabled=profile.paid;
   $('#checkout-button').textContent=profile.paid?'Your Kitchen Pass is active ✓':'Get my Kitchen Pass →';
   $('#manage-subscription-button').hidden=!profile.subscriptionActive||profile.demo;
@@ -38,7 +38,7 @@ function paintPantry(){
   $('#pantry-chips').replaceChildren(...profile.pantry.map(item=>{const chip=document.createElement('span');chip.textContent=item;return chip;}));
 }
 async function loadAccount(user){
-  if(!user){accountId=null;profile=null;recipes=[];activeRecipe=null;$('#account-gate').hidden=false;$('#kitchen-app').hidden=false;$('#welcome').textContent='Your next good meal starts here.';$('#plan-label').textContent='Explore your kitchen';$('#generated-recipe').replaceChildren();$('#recipe-box').replaceChildren();$('#farm-list').replaceChildren();$('#farm-map').replaceChildren();$('#pantry-items').value='';$('#cook-ingredients').value=params.get('ingredients')||'';$('#farm-location').value=params.get('location')||'';$('#cook-avoid').value='';$('#cook-request').value='';$('#cook-diet').value='Any';$('#cook-servings').value='2';$('#cook-minutes').value='30';$('#dessert-ingredients').value='';$('#dessert-servings').value='2';$('#dessert-minutes').value='30';$('#dessert-diet').value='Any';$('#dessert-avoid').value='';$('#dessert-request').value='';$('#dessert-results').replaceChildren();$('#pantry-chips').replaceChildren();$('#pantry-status').textContent='';$('#farm-status').textContent='';$('#recipe-allowance').textContent='Create an account for your three free recipes.';$('#demo-notice').hidden=true;$('#checkout-button').disabled=false;$('#checkout-button').hidden=false;$('#checkout-button').textContent='Get my Kitchen Pass →';$('#manage-subscription-button').hidden=true;$('#stripe-checkout').hidden=true;if(embeddedCheckout){embeddedCheckout.destroy();embeddedCheckout=null;}paintRecipes();note('');return;}
+  if(!user){accountId=null;profile=null;recipes=[];activeRecipe=null;$('#account-gate').hidden=false;$('#kitchen-app').hidden=false;$('#welcome').textContent='Your next good meal starts here.';$('#plan-label').textContent='Explore your kitchen';$('#generated-recipe').replaceChildren();$('#recipe-box').replaceChildren();$('#farm-list').replaceChildren();$('#farm-map').replaceChildren();$('#pantry-items').value='';$('#cook-ingredients').value=params.get('ingredients')||'';$('#farm-location').value=params.get('location')||'';$('#cook-avoid').value='';$('#cook-request').value='';$('#cook-diet').value='Any';$('#cook-servings').value='2';$('#cook-minutes').value='30';$('#dessert-ingredients').value='';$('#dessert-servings').value='2';$('#dessert-minutes').value='30';$('#dessert-diet').value='Any';$('#dessert-avoid').value='';$('#dessert-request').value='';$('#dessert-results').replaceChildren();$('#pantry-chips').replaceChildren();$('#pantry-status').textContent='';$('#farm-status').textContent='';$('#recipe-allowance').textContent='Create an account, then subscribe for $10/month to unlock your kitchen.';$('#demo-notice').hidden=true;$('#checkout-button').disabled=false;$('#checkout-button').hidden=false;$('#checkout-button').textContent='Get my Kitchen Pass →';$('#manage-subscription-button').hidden=true;$('#stripe-checkout').hidden=true;if(embeddedCheckout){embeddedCheckout.destroy();embeddedCheckout=null;}paintRecipes();note('');return;}
   if(accountId===user.id || loadingAccount)return;
   loadingAccount=true;accountId=user.id;$('#account-gate').hidden=true;$('#kitchen-app').hidden=false;note('Opening your kitchen…');
   try{
@@ -54,7 +54,7 @@ async function loadAccount(user){
       note('Confirming your payment with Stripe…');
       profile=await api('confirm','POST',{sessionId:params.get('session_id')});paintProfile();note(profile.paid?'Your Kitchen Pass is active. Let’s make something good.':'Your payment has been refunded.');
       history.replaceState(null,'',location.pathname+'#pass');switchTab('pass');
-    }else if(params.get('checkout')==='cancelled'){note('Checkout was cancelled. Your free kitchen is still here.');}
+    }else if(params.get('checkout')==='cancelled'){note('Checkout was cancelled. Subscribe whenever you’re ready to unlock your kitchen.');}
   }catch(error){accountId=null;note(error.message);}
   finally{loadingAccount=false;}
 }

@@ -108,7 +108,7 @@ The publicly shared demo account is for sample data; don't enter private data.
 - Confirm pantry and favorites persist after reloading and on a second session.
 - Generate a useful real recipe and test exclusions/servings.
 - Search a known town at two radii and verify source links.
-- Run the embedded Stripe test subscription, confirm `active` entitlement, test cancellation/expiration webhook revocation, and verify a fresh free account remains free.
+- Run the embedded Stripe test subscription, confirm `active` entitlement, test cancellation/expiration webhook revocation, and verify a fresh account cannot generate recipes until subscribing.
 - Test the already-existing demo login and full feature access.
 - Create genuine test accounts, including a fresh one before the screenshot.
 - Capture Neon users table and prepare the one-page document with live and repo

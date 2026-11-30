@@ -59,7 +59,7 @@ async function createRecipe(user,profile,data,dessertsOnly=false) {
   const pantry=ingredientList(data.ingredients);
   if(!pantry.length && !dessertsOnly) throw new HttpError(400,'Add at least one ingredient to start cooking.');
   const preferences=validPreferences(data),q=quota(profile),db=sql();
-  try {await reserve(user.id,q.bucket,q.limit);}catch(e){if(e.code==='USAGE_LIMIT' && !profile.paid && !profile.is_demo)throw new HttpError(402,'You’ve used your three free recipes. A Kitchen Pass opens up more cooking.','UPGRADE_REQUIRED');throw e;}
+  try {await reserve(user.id,q.bucket,q.limit);}catch(e){if(e.code==='USAGE_LIMIT' && !profile.paid && !profile.is_demo)throw new HttpError(402,'A $10/month Kitchen Pass is required to generate recipes. Please subscribe to continue.','UPGRADE_REQUIRED');throw e;}
   let stored=false;
   try {
     const response=await fetch('https://api.openai.com/v1/responses',{

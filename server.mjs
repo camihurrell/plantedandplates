@@ -40,6 +40,7 @@ async function body(req) {
   catch(e){if(e.status)throw e;throw new HttpError(400,'Please check the information you entered.');}
 }
 async function reserve(userId,bucket,limit) {
+  if(limit<=0)throw new HttpError(429,'A $10/month Kitchen Pass is required to generate recipes. Please subscribe to continue.','USAGE_LIMIT');
   const db=sql();
   const rows=await db`INSERT INTO pp_usage(user_id,bucket,calls) VALUES (${userId},${bucket},1) ON CONFLICT(user_id,bucket) DO UPDATE SET calls=pp_usage.calls+1 WHERE pp_usage.calls<${limit} RETURNING calls`;
   if(!rows.length) throw new HttpError(429,'You’ve reached the limit for this feature. Please try again later.','USAGE_LIMIT');

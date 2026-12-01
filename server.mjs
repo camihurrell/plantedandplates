@@ -71,7 +71,18 @@ async function createRecipe(user,profile,data,dessertsOnly=false) {
         text:{format:{type:'json_schema',name:dessertsOnly?'planted_and_plated_desserts':'farm_to_table_recipe_collection',strict:true,schema:dessertsOnly?dessertCollectionSchema:recipeCollectionSchema}}
       })
     });
-    if(!response.ok) throw new HttpError(502,'The recipe service couldn’t finish that meal. Please try again.','AI_PROVIDER_ERROR');
+    if(!response.ok) {
+      let providerError={};
+      try { const payload=await response.json(); providerError=payload?.error||{}; } catch {}
+      console.error('OpenAI request failed',JSON.stringify({
+        status:response.status,
+        type:typeof providerError.type==='string'?providerError.type:null,
+        code:typeof providerError.code==='string'?providerError.code:null,
+        message:typeof providerError.message==='string'?providerError.message.slice(0,500):null,
+        model:process.env.OPENAI_MODEL||'gpt-4.1-mini'
+      }));
+      throw new HttpError(502,'The recipe service returned an error ('+response.status+'). Please check the server logs for the OpenAI error details.','AI_PROVIDER_ERROR');
+    }
     const result=await response.json();
     if(result.status==='incomplete') throw new Error('Incomplete model output');
     const text=result.output?.flatMap(item=>item.content||[]).filter(c=>c.type==='output_text').map(c=>c.text).join('');

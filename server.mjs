@@ -5,7 +5,7 @@ import { sql, ensureSchema, ensureProfile } from './db.mjs';
 import { FREE_RECIPES, DAILY_PAID_RECIPES, cleanText, ingredientList, validPreferences, recipeSchema, recipeCollectionSchema, dessertCollectionSchema, validateRecipeCollection, validateDessertCollection, farmRows } from './domain.mjs';
 
 const APP_URL = process.env.APP_URL || 'https://plantedandplates.vercel.app';
-let keySet, stripeClient;
+let keySet, keySetUrl, stripeClient;
 export class HttpError extends Error { constructor(status,message,code='REQUEST_FAILED'){super(message);this.status=status;this.code=code;} }
 function stripe() {
   if (!process.env.STRIPE_SECRET_KEY) throw new HttpError(503,'Checkout is temporarily unavailable. Please try again later.','PAYMENTS_NOT_CONFIGURED');
@@ -18,8 +18,19 @@ export async function authenticate(req) {
   if (!base) throw new HttpError(503,'Account service is temporarily unavailable.','AUTH_NOT_CONFIGURED');
   try {
     const origin = new URL(base).origin;
-    keySet ||= createRemoteJWKSet(new URL(base+'/.well-known/jwks.json'),{timeoutDuration:8000});
-    const { payload } = await jwtVerify(token,keySet,{issuer:origin,audience:origin,algorithms:['EdDSA']});
+    const jwksUrl = process.env.NEON_AUTH_JWKS_URL || base+'/.well-known/jwks.json';
+    if (!keySet || keySetUrl !== jwksUrl) {
+      keySet = createRemoteJWKSet(new URL(jwksUrl),{timeoutDuration:8000});
+      keySetUrl = jwksUrl;
+    }
+    // Neon Managed Auth user JWTs are EdDSA-signed and identified by issuer.
+    // They do not necessarily include an audience claim. If one is present,
+    // still enforce it rather than accepting a token for another audience.
+    const { payload } = await jwtVerify(token,keySet,{issuer:origin,algorithms:['EdDSA']});
+    if (payload.aud !== undefined) {
+      const audiences = Array.isArray(payload.aud) ? payload.aud : [payload.aud];
+      if (!audiences.includes(origin)) throw new Error('Invalid token audience');
+    }
     if (!payload.sub || typeof payload.email !== 'string' || payload.role === 'anonymous' || payload.banned) throw new Error('Not an account');
     return { id:payload.sub,email:payload.email,name:cleanText(payload.name,100) };
   } catch { throw new HttpError(401,'Your session has expired. Please log in again.','LOGIN_REQUIRED'); }
@@ -74,14 +85,17 @@ async function createRecipe(user,profile,data,dessertsOnly=false) {
     if(!response.ok) {
       let providerError={};
       try { const payload=await response.json(); providerError=payload?.error||{}; } catch {}
+      const providerCode=typeof providerError.code==='string'?providerError.code:null;
+      const providerMessage=typeof providerError.message==='string'?providerError.message.slice(0,240):null;
       console.error('OpenAI request failed',JSON.stringify({
         status:response.status,
         type:typeof providerError.type==='string'?providerError.type:null,
-        code:typeof providerError.code==='string'?providerError.code:null,
+        code:providerCode,
         message:typeof providerError.message==='string'?providerError.message.slice(0,500):null,
         model:process.env.OPENAI_MODEL||'gpt-4.1-mini'
       }));
-      throw new HttpError(502,'The recipe service returned an error ('+response.status+'). Please check the server logs for the OpenAI error details.','AI_PROVIDER_ERROR');
+      const detail=[providerCode,providerMessage].filter(Boolean).join(': ');
+      throw new HttpError(502,'OpenAI rejected the recipe request ('+response.status+')'+(detail?': '+detail:'')+'. Check the server logs for full details.','AI_PROVIDER_ERROR');
     }
     const result=await response.json();
     if(result.status==='incomplete') throw new Error('Incomplete model output');

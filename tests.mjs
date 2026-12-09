@@ -4,9 +4,16 @@ import http from 'node:http';
 import { Readable } from 'node:stream';
 import { generateKeyPair, exportJWK, SignJWT } from 'jose';
 import { ingredientList, validPreferences, milesBetween, farmRows, validateFarmDirectory, localDiscoveryLinks, validateRecipe, validateRecipeCollection, validateDessertCollection } from './domain.mjs';
-import handler, { authenticate, subscriptionBelongsTo, quota, rawBody, photonFarmElements, isAllowedOrigin, stripeConfiguration } from './server.mjs';
+import handler, { authenticate, subscriptionBelongsTo, quota, rawBody, photonFarmElements, isAllowedOrigin, stripeConfiguration, appOriginForRequest } from './server.mjs';
 import vercelFunction from './api/app.js';
 
+test('Stripe checkout returns customers to the same allowed Vercel preview origin',()=>{
+  const preview='https://plantedandplates-git-fix-stripe-hoste-5ada5e-plated-and-planted.vercel.app';
+  const env={APP_URL:'https://plantedandplates.vercel.app',VERCEL_URL:preview.slice('https://'.length)};
+  assert.equal(appOriginForRequest({headers:{origin:preview}},env),preview);
+  assert.equal(appOriginForRequest({headers:{}},env),preview);
+  assert.equal(appOriginForRequest({headers:{origin:'https://attacker.example'}},env),preview);
+});
 test('API origin guard accepts production aliases but rejects unrelated hosts',()=>{
   assert.equal(isAllowedOrigin('https://plantedandplates.vercel.app'),true);
   assert.equal(isAllowedOrigin('https://plantedandplates-plated-and-planted.vercel.app'),true);

@@ -116,3 +116,38 @@ export function validateRecipe(recipe) {
   if (!Array.isArray(recipe.shoppingList) || recipe.shoppingList.length > 30 || recipe.shoppingList.some(s => typeof s !== 'string' || s.length > 300)) throw new Error('Invalid shopping list.');
   return recipe;
 }
+
+export function localDiscoveryLinks(location, radius = 25) {
+  const place = cleanText(location, 160);
+  const miles = [10, 25, 50, 100].includes(Number(radius)) ? Number(radius) : 25;
+  if (!place) return { searches: [], directories: [] };
+  const categories = [
+    ['Farms & farm stands', 'Family farms, roadside stands, farm shops and growers.', 'farms and farm stands'],
+    ['Farmers markets', 'Community markets and growers selling directly to customers.', 'farmers markets'],
+    ['Orchards & u-pick', 'Orchards, berry farms, pick-your-own and seasonal farm visits.', 'orchards and u-pick farms'],
+    ['CSAs & farm shares', 'Seasonal subscriptions, farm boxes and community-supported agriculture.', 'CSA farms and farm shares'],
+    ['Food co-ops & local food hubs', 'Co-ops, food hubs and independent local food makers.', 'food co-ops and local food hubs'],
+    ['Dairies & creameries', 'Local dairies, creameries and other farm producers.', 'local dairies and creameries']
+  ];
+  const searches = categories.map(([title, description, term]) => ({
+    title, description,
+    url: 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(term + ' near ' + place + ' within ' + miles + ' miles')
+  }));
+  searches.push({
+    title: 'Farm websites & local producers',
+    description: 'Search the wider web for official farm websites, producer pages and seasonal information.',
+    url: 'https://www.google.com/search?q=' + encodeURIComponent('local farms farm stands food producers near ' + place)
+  });
+  const directories = [
+    { title: 'USDA Local Food Directories', description: 'National listings for farmers markets, CSAs, food hubs and on-farm markets.', url: 'https://www.ams.usda.gov/services/local-regional/food-directories' },
+    { title: 'LocalHarvest', description: 'A national directory of family farms, farmers markets and local food sources.', url: 'https://www.localharvest.org/' }
+  ];
+  if (/\bPA\b|Pennsylvania/i.test(place)) {
+    directories.push(
+      { title: 'Penn State PA Farm Market Finder', description: 'Pennsylvania farms, on-farm retail markets and farmers markets.', url: 'https://extension.psu.edu/farm-market-finder' },
+      { title: 'PA Preferred', description: 'Find Pennsylvania farmers and products by town, county, ZIP code or product category.', url: 'https://www.papreferred.com/search' },
+      { title: 'Find PA Produce', description: 'Pennsylvania farm markets, farmers markets, CSAs and wholesale growers.', url: 'https://www.pvga.org/find-pa-produce/' }
+    );
+  }
+  return { searches, directories, location: place, radius: miles };
+}

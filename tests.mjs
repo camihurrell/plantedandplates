@@ -4,7 +4,7 @@ import http from 'node:http';
 import { Readable } from 'node:stream';
 import { generateKeyPair, exportJWK, SignJWT } from 'jose';
 import { ingredientList, validPreferences, milesBetween, farmRows, validateFarmDirectory, localDiscoveryLinks, validateRecipe, validateRecipeCollection, validateDessertCollection } from './domain.mjs';
-import handler, { authenticate, subscriptionBelongsTo, quota, rawBody, photonFarmElements, isAllowedOrigin } from './server.mjs';
+import handler, { authenticate, subscriptionBelongsTo, quota, rawBody, photonFarmElements, isAllowedOrigin, stripeConfiguration } from './server.mjs';
 import vercelFunction from './api/app.js';
 
 test('API origin guard accepts production aliases but rejects unrelated hosts',()=>{
@@ -86,6 +86,16 @@ test('Photon fallback keeps named OSM farm shops and relevant markets only',()=>
   assert.equal(elements[2].tags.landuse,'orchard');
   assert.equal(elements[3].tags.shop,'greengrocer');
 });
+
+test('Stripe billing readiness requires matching API key modes, a price, and a webhook secret',()=>{
+  const base={STRIPE_SECRET_KEY:'sk_test_example',STRIPE_PUBLISHABLE_KEY:'pk_test_example',STRIPE_PRICE_ID:'price_test_example'};
+  assert.deepEqual(stripeConfiguration(base),{checkout:true,webhook:false,payments:false,mode:'test'});
+  assert.deepEqual(stripeConfiguration({...base,STRIPE_WEBHOOK_SECRET:'whsec_test_example'}),{checkout:true,webhook:true,payments:true,mode:'test'});
+  assert.deepEqual(stripeConfiguration({...base,STRIPE_PUBLISHABLE_KEY:'pk_live_example',STRIPE_WEBHOOK_SECRET:'whsec_test_example'}),{checkout:false,webhook:true,payments:false,mode:null});
+  assert.deepEqual(stripeConfiguration({...base,STRIPE_PRICE_ID:'',STRIPE_WEBHOOK_SECRET:'whsec_test_example'}),{checkout:false,webhook:true,payments:false,mode:null});
+  assert.deepEqual(stripeConfiguration({}),{checkout:false,webhook:false,payments:false,mode:null});
+});
+
 test('subscription checkout completion is bound to the signed-in owner and a paid subscription session',()=>{
   const valid={mode:'subscription',client_reference_id:'user-a',metadata:{user_id:'user-a'},subscription:'sub_123',payment_status:'paid'};
   assert.equal(subscriptionBelongsTo(valid,'user-a'),true);

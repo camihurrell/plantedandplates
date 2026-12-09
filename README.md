@@ -12,6 +12,9 @@ recipes, favorites, recipe quotas and payment entitlements live in Neon Postgres
 - Persistent pantry and preferences; recipe history and favorite recipes.
 - Actual mapped farm shops and farmers markets, filtered by 10/25/50/100-mile
   straight-line radius, with source links, directions and supplied listing data.
+- Recipe-aware ingredient sourcing: send missing ingredients from a recipe or
+  dessert to the farm finder, rank listings that explicitly name those products,
+  and clearly distinguish mapped product details from unverified availability.
 - $10/month Stripe Billing subscription with embedded Checkout; server-confirmed
   subscription access, signed lifecycle webhooks, and cancellation/expiration revocation.
   Existing verified one-time Kitchen Pass purchases remain grandfathered.
@@ -95,8 +98,11 @@ Free accounts receive three generated recipes total; Kitchen Pass and demo
 accounts receive up to 30 per UTC day. Failed generations release their quota
 reservation. Farm lookups are rate-limited, cache geocoding/listings, and respect
 Nominatim's one-request-per-second policy with a database-backed service gate.
-Farm mapping coverage can be incomplete. No farm names or stock claims are
-invented. Recipe history currently displays the newest 150 recipes.
+Ingredient matching uses only product/produce tags explicitly present in
+OpenStreetMap community listings. A missing match does not mean a farm does not
+sell an item, and a match does not confirm current inventory; users should
+contact farms directly. Farm mapping coverage can be incomplete. No farm names
+or stock claims are invented. Recipe history currently displays the newest 150 recipes.
 
 All protected requests verify signed Neon JWTs against Neon JWKS and require the configured issuer. The audience claim is checked against the expected origin when present; Neon Managed Auth tokens without an `aud` claim are accepted. `tests.mjs` covers both the audience-present and audience-absent cases.
 

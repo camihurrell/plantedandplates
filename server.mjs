@@ -307,6 +307,15 @@ async function farmSearch(user,data) {
     if(!Number.isFinite(center.lat)||!Number.isFinite(center.lon))throw new HttpError(502,'That location could not be resolved.');
     await cache(geoKey,center,604800);
   }
+  const researchKey=`farm-web:v1:${center.lat.toFixed(3)}:${center.lon.toFixed(3)}:${radius}`;
+  const researchPromise=(async()=>{
+    let research=await cached(researchKey);
+    if(!research){
+      research=await researchFarmDirectory(center,radius);
+      await cache(researchKey,research,research.farms.length?21600:900);
+    }
+    return research;
+  })();
   const searchKey=`farms:v3:${center.lat.toFixed(4)}:${center.lon.toFixed(4)}:${radius}`;
   let answer=await cached(searchKey);
   if(!answer){
@@ -324,12 +333,7 @@ async function farmSearch(user,data) {
     answer={center,radius,farms:farmRows(result.elements||[],center,radius),checkedAt:new Date().toISOString(),source,note:'Map listings are community maintained and may be incomplete. Orchard and vineyard map areas are not confirmation of public access; check each farm before visiting.'};
     await cache(searchKey,answer,86400);
   }
-  const researchKey=`farm-web:v1:${center.lat.toFixed(3)}:${center.lon.toFixed(3)}:${radius}`;
-  let research=await cached(researchKey);
-  if(!research){
-    research=await researchFarmDirectory(center,radius);
-    await cache(researchKey,research,research.farms.length?21600:900);
-  }
+  const research=await researchPromise;
   return {...answer,researchedFarms:research.farms||[],researchSummary:research.summary||'',researchSources:research.sources||[],researchCheckedAt:research.checkedAt||null};
 }
 export function subscriptionBelongsTo(session,userId) {

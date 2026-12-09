@@ -31,8 +31,8 @@ test('Photon fallback keeps named OSM farm shops and relevant markets only',()=>
     {type:'Feature',geometry:{type:'Point',coordinates:[-77.85,40.79]},properties:{name:'Happy Valley Farm',osm_key:'shop',osm_value:'farm',osm_type:'N',osm_id:42,street:'Farm Lane',city:'State College'}},
     {type:'Feature',geometry:{type:'Point',coordinates:[-77.86,40.80]},properties:{name:'State College Farmers Market',osm_key:'amenity',osm_value:'marketplace',osm_type:'W',osm_id:43}},
     {type:'Feature',geometry:{type:'Point',coordinates:[-77.87,40.81]},properties:{name:'Coffee Shop',osm_key:'amenity',osm_value:'cafe',osm_type:'N',osm_id:44}},
-    {type:'Feature',geometry:{type:'Point',coordinates:[-77.87,40.81]},properties:{name:'Unnamed Farm',osm_key:'shop',osm_value:'farm',osm_type:'N',osm_id:45}},
-    {type:'Feature',geometry:{type:'Point',coordinates:[-77.87,40.81]},properties:{name:'Broken location',osm_key:'shop',osm_value:'farm',osm_type:'N',osm_id:46}}
+    {type:'Feature',geometry:{type:'Point',coordinates:[-77.87,40.81]},properties:{osm_key:'shop',osm_value:'farm',osm_type:'N',osm_id:45}},
+    {type:'Feature',geometry:{type:'Point',coordinates:[]},properties:{name:'Broken location',osm_key:'shop',osm_value:'farm',osm_type:'N',osm_id:46}}
   ]);
   assert.equal(elements.length,2);
   assert.equal(elements[0].type,'node');
@@ -81,7 +81,7 @@ test('recipe collections support flexible counts, longer meals, and desserts',()
   ];
   assert.equal(validateRecipeCollection({recipes}).length,6);
   assert.throws(()=>validateRecipeCollection({recipes:recipes.filter(r=>r.title!=='Another shop dish')}));
-  assert.throws(()=>validateRecipeCollection({recipes:recipes.map((r,i)=>i===3?{...r,minutes:90}:r)}));
+  assert.throws(()=>validateRecipeCollection({recipes:recipes.map((r,i)=>i===4?{...r,minutes:90}:r)}));
   assert.throws(()=>validateRecipeCollection({recipes:recipes.map((r,i)=>i===0?{...r,shoppingList:['one','two','three']}:r)}));
   assert.throws(()=>validateRecipeCollection({recipes:recipes.filter(r=>r.collection!=='dessert')}));
   assert.equal(validateRecipeCollection({recipes:recipes.filter(r=>r.collection!=='dessert')},{includeDesserts:false}).length,5);

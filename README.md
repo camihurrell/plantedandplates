@@ -12,9 +12,10 @@ recipes, favorites, recipe quotas and payment entitlements live in Neon Postgres
 - Persistent pantry and preferences; recipe history and favorite recipes.
 - Actual mapped farm shops and farmers markets, filtered by 10/25/50/100-mile
   straight-line radius, with source links, directions and supplied listing data.
-- Recipe-aware ingredient sourcing: send missing ingredients from a recipe or
-  dessert to the farm finder, rank listings that explicitly name those products,
-  and clearly distinguish mapped product details from unverified availability.
+- Broad local food discovery: find farm shops, stands, orchards, produce markets,
+  farmers markets, CSAs, co-ops and independent food makers without requiring an
+  ingredient list. Add web research for official websites, broad product categories,
+  and sourced seasonal information.
 - $10/month Stripe Billing subscription with embedded Checkout; server-confirmed
   subscription access, signed lifecycle webhooks, and cancellation/expiration revocation.
   Existing verified one-time Kitchen Pass purchases remain grandfathered.
@@ -98,11 +99,14 @@ Free accounts receive three generated recipes total; Kitchen Pass and demo
 accounts receive up to 30 per UTC day. Failed generations release their quota
 reservation. Farm lookups are rate-limited, cache geocoding/listings, and respect
 Nominatim's one-request-per-second policy with a database-backed service gate.
-Ingredient matching uses only product/produce tags explicitly present in
-OpenStreetMap community listings. A missing match does not mean a farm does not
-sell an item, and a match does not confirm current inventory; users should
-contact farms directly. Farm mapping coverage can be incomplete. No farm names
-or stock claims are invented. Recipe history currently displays the newest 150 recipes.
+Farm discovery combines OpenStreetMap map listings with cached OpenAI web research
+using the Responses API web_search tool. Web research looks for official farm,
+market, CSA and food-hub pages and summarizes broad offerings and seasonal notes;
+it is not an ingredient matcher or a live inventory feed. Only source-backed farm
+profiles are displayed. Seasonal availability, opening hours and public access
+must be confirmed with each producer. Orchard/vineyard map areas do not imply
+public access. Map coverage can be incomplete. Recipe history currently displays
+the newest 150 recipes.
 
 All protected requests verify signed Neon JWTs against Neon JWKS and require the configured issuer. The audience claim is checked against the expected origin when present; Neon Managed Auth tokens without an `aud` claim are accepted. `tests.mjs` covers both the audience-present and audience-absent cases.
 

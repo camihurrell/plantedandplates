@@ -33,6 +33,15 @@ export function isAllowedOrigin(origin, env = process.env) {
   return allowed.has(requestOrigin);
 }
 export class HttpError extends Error { constructor(status,message,code='REQUEST_FAILED'){super(message);this.status=status;this.code=code;} }
+export function stripeConfiguration(env = process.env) {
+  const secretKey = env.STRIPE_SECRET_KEY || '';
+  const publishableKey = env.STRIPE_PUBLISHABLE_KEY || '';
+  const secretMode = secretKey.match(/^(?:sk|rk)_(test|live)_/)?.[1] || null;
+  const publishableMode = publishableKey.match(/^pk_(test|live)_/)?.[1] || null;
+  const checkout = Boolean(secretMode && publishableMode && secretMode === publishableMode && env.STRIPE_PRICE_ID);
+  const webhook = Boolean(env.STRIPE_WEBHOOK_SECRET);
+  return { checkout, webhook, payments: checkout && webhook, mode: checkout ? secretMode : null };
+}
 function stripe() {
   if (!process.env.STRIPE_SECRET_KEY) throw new HttpError(503,'Checkout is temporarily unavailable. Please try again later.','PAYMENTS_NOT_CONFIGURED');
   return stripeClient ||= new Stripe(process.env.STRIPE_SECRET_KEY);
@@ -411,7 +420,7 @@ export default async function handler(req,res) {
     const methods={health:['GET'],webhook:['POST'],profile:['GET'],pantry:['PUT'],generate:['POST'],'generate-desserts':['POST'],recipes:['GET','PATCH','DELETE'],farms:['POST'],checkout:['POST'],confirm:['POST'],portal:['POST']};
     if(!methods[action])throw new HttpError(404,'That kitchen feature could not be found.');
     if(!methods[action].includes(req.method)){res.setHeader('Allow',methods[action].join(', '));throw new HttpError(405,'That action is not supported.');}
-    if(action==='health'){res.statusCode=200;res.end(JSON.stringify({ai:!!process.env.OPENAI_API_KEY,payments:!!(process.env.STRIPE_SECRET_KEY&&process.env.STRIPE_PRICE_ID),webhook:!!process.env.STRIPE_WEBHOOK_SECRET,database:!!(process.env.DATABASE_URL||process.env.POSTGRES_URL)}));return;}
+    if(action==='health'){const billing=stripeConfiguration();res.statusCode=200;res.end(JSON.stringify({ai:!!process.env.OPENAI_API_KEY,payments:billing.payments,checkout:billing.checkout,webhook:billing.webhook,database:!!(process.env.DATABASE_URL||process.env.POSTGRES_URL)}));return;}
     if(action==='webhook'){res.statusCode=200;res.end(JSON.stringify(await webhook(req)));return;}
     if(!isAllowedOrigin(req.headers.origin))throw new HttpError(403,'This request is not allowed.');
     const user=await authenticate(req),profile=await ensureProfile(user),db=sql();
@@ -435,9 +444,12 @@ export default async function handler(req,res) {
     if(action==='farms')output=await farmSearch(user,await body(req));
     if(action==='checkout'){
       if(profile.paid||profile.is_demo)throw new HttpError(409,'Your Kitchen Pass is already active.');
-      if(!process.env.STRIPE_PRICE_ID)throw new HttpError(503,'The monthly Kitchen Pass price is not configured yet.','PRICE_NOT_CONFIGURED');
-      if(!/^pk_(test|live)_/.test(process.env.STRIPE_PUBLISHABLE_KEY||''))throw new HttpError(503,'The Stripe publishable key is not configured yet.','PUBLISHABLE_KEY_NOT_CONFIGURED');
+      const billing=stripeConfiguration();
+      if(!billing.checkout)throw new HttpError(503,'Stripe checkout is not fully configured. Please try again later.','PAYMENTS_NOT_CONFIGURED');
+      if(!billing.webhook)throw new HttpError(503,'Subscription updates are not configured yet. Please try again later.','BILLING_WEBHOOK_NOT_CONFIGURED');
       const price=await stripe().prices.retrieve(process.env.STRIPE_PRICE_ID);
+      if(price.livemode !== (billing.mode==='live'))
+        throw new HttpError(503,'The Stripe keys and monthly price must all use the same test or live mode.','STRIPE_MODE_MISMATCH');
       if(!price.active||price.currency!=='usd'||price.unit_amount!==1000||price.recurring?.interval!=='month'||price.recurring?.interval_count!==1)
         throw new HttpError(503,'The configured Stripe price must be an active $10 USD monthly recurring price.','INVALID_SUBSCRIPTION_PRICE');
       await reserve(user.id,'checkout:'+new Date().toISOString().slice(0,13),8);

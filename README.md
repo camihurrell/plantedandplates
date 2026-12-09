@@ -25,6 +25,7 @@ recipes, favorites, recipe quotas and payment entitlements live in Neon Postgres
 | `DATABASE_URL` or `POSTGRES_URL` | Secret | Neon data; already supplied by the Neon integration |
 | `VITE_NEON_AUTH_URL` | Config / public | Browser authentication; already supplied by Neon |
 | `NEON_AUTH_BASE_URL` | Server configuration | JWT verification; falls back to the public auth URL |
+| `NEON_AUTH_JWKS_URL` | Server configuration | Optional explicit JWKS endpoint; otherwise derived from the auth URL |
 | `OPENAI_API_KEY` | Secret | Real AI generation |
 | `OPENAI_MODEL` | Config | Optional, defaults to `gpt-4.1-mini` |
 | `STRIPE_SECRET_KEY` | Secret | Stripe Billing API |

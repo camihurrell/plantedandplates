@@ -4,9 +4,23 @@ import http from 'node:http';
 import { Readable } from 'node:stream';
 import { generateKeyPair, exportJWK, SignJWT } from 'jose';
 import { ingredientList, validPreferences, milesBetween, farmRows, matchFarmRows, validateRecipe, validateRecipeCollection, validateDessertCollection } from './domain.mjs';
-import handler, { authenticate, subscriptionBelongsTo, quota, rawBody, photonFarmElements } from './server.mjs';
+import handler, { authenticate, subscriptionBelongsTo, quota, rawBody, photonFarmElements, isAllowedOrigin } from './server.mjs';
 import vercelFunction from './api/app.js';
 
+test('API origin guard accepts production aliases but rejects unrelated hosts',()=>{
+  assert.equal(isAllowedOrigin('https://plantedandplates.vercel.app'),true);
+  assert.equal(isAllowedOrigin('https://plantedandplates-plated-and-planted.vercel.app'),true);
+  assert.equal(isAllowedOrigin('https://plantedandplates-preview.example.vercel.app',{
+    APP_URL:'https://plantedandplates.vercel.app',
+    VERCEL_URL:'plantedandplates-preview.example.vercel.app'
+  }),true);
+  assert.equal(isAllowedOrigin('https://attacker.vercel.app',{
+    APP_URL:'https://plantedandplates.vercel.app',
+    VERCEL_URL:'plantedandplates-preview.example.vercel.app'
+  }),false);
+  assert.equal(isAllowedOrigin('null'),false);
+  assert.equal(isAllowedOrigin(undefined),true);
+});
 test('pantry input normalizes duplicates and bounds inputs',()=>{
   assert.deepEqual(ingredientList(' Eggs, eggs, potatoes, , cheddar '),['eggs','potatoes','cheddar']);
   assert.equal(ingredientList(Array.from({length:100},(_,i)=>'item'+i)).length,50);

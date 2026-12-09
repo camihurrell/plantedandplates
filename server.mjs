@@ -32,6 +32,13 @@ export function isAllowedOrigin(origin, env = process.env) {
   }
   return allowed.has(requestOrigin);
 }
+export function appOriginForRequest(req, env = process.env) {
+  const requestOrigin = originOf(req.headers.origin);
+  if (requestOrigin && isAllowedOrigin(requestOrigin, env)) return requestOrigin;
+  const deploymentOrigin = originOf(env.VERCEL_URL);
+  if (deploymentOrigin) return deploymentOrigin;
+  return originOf(env.APP_URL || APP_URL) || APP_URL;
+}
 export class HttpError extends Error { constructor(status,message,code='REQUEST_FAILED'){super(message);this.status=status;this.code=code;} }
 export function stripeConfiguration(env = process.env) {
   const secretKey = env.STRIPE_SECRET_KEY || '';
@@ -455,8 +462,8 @@ export default async function handler(req,res) {
         mode:'subscription',client_reference_id:user.id,customer_email:user.email,
         metadata:{user_id:user.id},subscription_data:{metadata:{user_id:user.id}},
         line_items:[{price:price.id,quantity:1}],
-        success_url:APP_URL+'/kitchen.html?checkout=success&session_id={CHECKOUT_SESSION_ID}',
-        cancel_url:APP_URL+'/kitchen.html?checkout=cancelled#pass'
+        success_url:appOriginForRequest(req)+'/kitchen.html?checkout=success&session_id={CHECKOUT_SESSION_ID}',
+        cancel_url:appOriginForRequest(req)+'/kitchen.html?checkout=cancelled#pass'
       });
       if(!session.url)throw new HttpError(502,'Stripe did not return a hosted checkout URL. Please try again.');
       output={url:session.url};

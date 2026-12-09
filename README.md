@@ -10,12 +10,10 @@ recipes, favorites, recipe quotas and payment entitlements live in Neon Postgres
 - AI recipes based on ingredients, servings, cooking time and exclusions.
   Includes measured ingredients, steps, flavor tips and a separate shopping list.
 - Persistent pantry and preferences; recipe history and favorite recipes.
-- Actual mapped farm shops and farmers markets, filtered by 10/25/50/100-mile
-  straight-line radius, with source links, directions and supplied listing data.
-- Broad local food discovery: find farm shops, stands, orchards, produce markets,
-  farmers markets, CSAs, co-ops and independent food makers without requiring an
-  ingredient list. Add web research for official websites, broad product categories,
-  and sourced seasonal information.
+- Location-specific local-food discovery links for farms, farm stands, farmers
+  markets, orchards, CSAs, food co-ops, dairies and independent producers.
+  Searches open established map services and trusted national/regional directories;
+  the app does not claim to maintain live inventory or a complete farm database.
 - $10/month Stripe Billing subscription with embedded Checkout; server-confirmed
   subscription access, signed lifecycle webhooks, and cancellation/expiration revocation.
   Existing verified one-time Kitchen Pass purchases remain grandfathered.
@@ -40,7 +38,7 @@ recipes, favorites, recipe quotas and payment entitlements live in Neon Postgres
 
 Never add AI keys, Stripe keys or database connection strings with a `VITE_`
 prefix: those would be public in a browser build. No secret values are in source.
-No API key is needed for the OpenStreetMap farm search.
+The local-food discovery page uses external search and directory links; it does not depend on map-provider API keys.
 
 ## Deploy
 

@@ -247,8 +247,8 @@ function farmWebSources(result) {
   const output=Array.isArray(result?.output)?result.output:[];
   return output.flatMap(item=>Array.isArray(item.content)?item.content:[])
     .flatMap(content=>Array.isArray(content.annotations)?content.annotations:[])
-    .filter(annotation=>annotation.type==='url_citation'&&annotation.url_citation?.url)
-    .map(annotation=>({url:annotation.url_citation.url,title:cleanText(annotation.url_citation.title,180)}))
+    .filter(annotation=>annotation.type==='url_citation'&&(annotation.url||annotation.url_citation?.url))
+    .map(annotation=>({url:annotation.url||annotation.url_citation.url,title:cleanText(annotation.title||annotation.url_citation?.title,180)}))
     .filter(source=>/^https?:\/\//i.test(source.url))
     .filter((source,index,array)=>array.findIndex(other=>other.url===source.url)===index)
     .slice(0,30);
@@ -260,15 +260,15 @@ async function researchFarmDirectory(center,radius) {
     const response=await fetch('https://api.openai.com/v1/responses',{
       method:'POST',
       headers:{'Content-Type':'application/json',Authorization:'Bearer '+process.env.OPENAI_API_KEY},
-      signal:AbortSignal.timeout(50000),
+      signal:AbortSignal.timeout(35000),
       body:JSON.stringify({
-        model:process.env.FARM_RESEARCH_MODEL||'gpt-6.2-astra',
+        model:process.env.FARM_RESEARCH_MODEL||'gpt-4.1-mini',
         store:false,
-        max_output_tokens:6500,
-        tools:[{type:'web_search',search_context_size:'medium'}],
-        tool_choice:'auto',
+        max_output_tokens:3500,
+        tools:[{type:'web_search',search_context_size:'low'}],
+        tool_choice:'required',
         instructions:'You are the local food researcher for Planted & Plated. Build a broad, useful directory of local farms and food producers. Do not match a recipe or ingredient list. Search the live web and prioritize official farm websites, official market pages, CSA pages, product catalogues, seasonal harvest pages, and local government or trusted regional food directories. Include a varied mix of farms, farm stands, orchards, dairies, ranches, CSAs, farmers markets, co-ops and food hubs, and small local producers. Include a business only when you can find a source that supports its name and local connection. Prefer sources that describe what the business generally grows, raises, makes, sells, or distributes. Summarize broad product categories rather than exact ingredient matches. Include seasonal information only when a source states it; never infer current stock, open status, certification, farming methods, or season dates. If current seasonal availability is not published, say that clearly. Do not invent a website. Return concise useful entries and source URLs for each one.',
-        input:`Find local farms and the wider local food community within approximately ${radius} miles of ${center.name}. Use the radius as a geographic guide, not an exact-stock filter. Include relevant nearby communities inside that area. Return up to 16 distinct businesses or markets. For each give the official website when found, the town and street address when published, a short plain-language description, broad product or service categories, and sourced seasonal notes. If a source is a market or food hub rather than a farm, label it accurately. If a business is a little outside the radius but serves this area, omit it rather than stretching the geography.`,
+        input:`Find local farms and the wider local food community within approximately ${radius} miles of ${center.name}. Use the radius as a geographic guide, not an exact-stock filter. Include relevant nearby communities inside that area. Return up to 8 distinct businesses or markets. For each give the official website when found, the town and street address when published, a short plain-language description, broad product or service categories, and sourced seasonal notes. If a source is a market or food hub rather than a farm, label it accurately. If a business is a little outside the radius but serves this area, omit it rather than stretching the geography.`,
         text:{format:{type:'json_schema',name:'planted_and_plated_local_farm_directory',strict:true,schema:farmDirectorySchema}}
       })
     });
@@ -283,7 +283,9 @@ async function researchFarmDirectory(center,radius) {
     if(!outputText)throw new Error('Farm research returned no structured result');
     const directory=validateFarmDirectory(JSON.parse(outputText));
     const sources=farmWebSources(result);
-    return {...directory,farms:directory.farms.map(farm=>({...farm,sourceUrls:farm.sourceUrls.slice(0,4)})),sources,checkedAt:new Date().toISOString()};
+    const cited=new Set(sources.map(s=>{try{return new URL(s.url).href;}catch{return '';}}));
+    const farms=directory.farms.map(farm=>({...farm,sourceUrls:farm.sourceUrls.filter(url=>cited.has(url)),website:cited.has(farm.website)?farm.website:null})).filter(farm=>farm.sourceUrls.length);
+    return {...directory,summary:farms.length?directory.summary:'No source-backed website profiles were returned; coverage is incomplete.',farms,sources,checkedAt:new Date().toISOString()};
   } catch(error) {
     console.warn('Farm website research unavailable',{message:cleanText(error?.message||'Research failed',180)});
     return empty;
@@ -307,16 +309,16 @@ async function farmSearch(user,data) {
     if(!Number.isFinite(center.lat)||!Number.isFinite(center.lon))throw new HttpError(502,'That location could not be resolved.');
     await cache(geoKey,center,604800);
   }
-  const researchKey=`farm-web:v1:${center.lat.toFixed(3)}:${center.lon.toFixed(3)}:${radius}`;
+  const researchKey=`farm-web:v2:${center.lat.toFixed(3)}:${center.lon.toFixed(3)}:${radius}`;
   const researchPromise=(async()=>{
     let research=await cached(researchKey);
     if(!research){
       research=await researchFarmDirectory(center,radius);
-      await cache(researchKey,research,research.farms.length?21600:900);
+      await cache(researchKey,research,research.farms.length?21600:30);
     }
     return research;
   })();
-  const searchKey=`farms:v3:${center.lat.toFixed(4)}:${center.lon.toFixed(4)}:${radius}`;
+  const searchKey=`farms:v4:${center.lat.toFixed(4)}:${center.lon.toFixed(4)}:${radius}`;
   let answer=await cached(searchKey);
   if(!answer){
     const around=`around:${Math.ceil(radius*1609.344)},${center.lat},${center.lon}`;
@@ -326,15 +328,17 @@ async function farmSearch(user,data) {
       result=await fetchFarmData(query);
     } catch (error) {
       console.warn('Overpass farm search unavailable; trying Photon fallback', { code: error.code || 'OVERPASS_UNAVAILABLE' });
-      const features=await fetchPhotonFarmData(center);
-      result={elements:photonFarmElements(features)};
-      source='OpenStreetMap contributors (Photon fallback)';
+      try {
+        const features=await fetchPhotonFarmData(center);
+        result={elements:photonFarmElements(features)};
+        source='OpenStreetMap contributors (Photon fallback)';
+      } catch { result={elements:[]}; source='Map providers unavailable'; }
     }
     answer={center,radius,farms:farmRows(result.elements||[],center,radius),checkedAt:new Date().toISOString(),source,note:'Map listings are community maintained and may be incomplete. Orchard and vineyard map areas are not confirmation of public access; check each farm before visiting.'};
-    await cache(searchKey,answer,86400);
+    if(answer.farms.length)await cache(searchKey,answer,86400);
   }
   const research=await researchPromise;
-  return {...answer,researchedFarms:research.farms||[],researchSummary:research.summary||'',researchSources:research.sources||[],researchCheckedAt:research.checkedAt||null};
+  return {...answer,mapIncomplete:!answer.farms.length,researchIncomplete:!research.farms.length,researchedFarms:research.farms||[],researchSummary:research.summary||'',researchSources:research.sources||[],researchCheckedAt:research.checkedAt||null};
 }
 export function subscriptionBelongsTo(session,userId) {
   return session.mode==='subscription' && session.client_reference_id===userId &&

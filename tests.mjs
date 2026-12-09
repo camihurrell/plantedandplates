@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { Readable } from 'node:stream';
 import { generateKeyPair, exportJWK, SignJWT } from 'jose';
-import { ingredientList, validPreferences, milesBetween, farmRows, matchFarmRows, validateRecipe, validateRecipeCollection, validateDessertCollection } from './domain.mjs';
+import { ingredientList, validPreferences, milesBetween, farmRows, validateFarmDirectory, validateRecipe, validateRecipeCollection, validateDessertCollection } from './domain.mjs';
 import handler, { authenticate, subscriptionBelongsTo, quota, rawBody, photonFarmElements, isAllowedOrigin } from './server.mjs';
 import vercelFunction from './api/app.js';
 
@@ -40,28 +40,42 @@ test('farm distances use the actual search origin and exclude out-of-radius plac
   ],{lat:40,lon:-77},10);
   assert.equal(rows.length,1);assert.equal(rows[0].name,'Near Farm');assert.equal(rows[0].website,null);assert.ok(rows[0].miles<1);assert.match(rows[0].source,/openstreetmap.org\/node\/1$/);
 });
-test('farm sourcing ranks only explicitly listed products and keeps unknown listings visible',()=>{
+test('farm map discovery includes farm shops, markets, orchards and produce shops without ingredient filters',()=>{
   const farms=farmRows([
-    {type:'node',id:10,lat:40.01,lon:-77,tags:{name:'Egg & Orchard Farm',shop:'farm',products:'eggs; apples; sweet corn'}},
-    {type:'node',id:11,lat:40.02,lon:-77,tags:{name:'Berry Patch',shop:'farm',produce:'strawberries; blueberries'}},
-    {type:'node',id:12,lat:40.03,lon:-77,tags:{name:'Local Farm Stand',shop:'farm'}}
+    {type:'node',id:10,lat:40.01,lon:-77,tags:{name:'Family Farm Shop',shop:'farm'}},
+    {type:'node',id:11,lat:40.02,lon:-77,tags:{name:'Town Farmers Market',amenity:'marketplace'}},
+    {type:'way',id:12,center:{lat:40.03,lon:-77},tags:{name:'Apple Orchard',landuse:'orchard'}},
+    {type:'node',id:13,lat:40.04,lon:-77,tags:{name:'Valley Produce',shop:'greengrocer'}}
   ],{lat:40,lon:-77},10);
-  const ranked=matchFarmRows(farms,['eggs','fresh apples','strawberries']);
-  assert.deepEqual(ranked[0].matchedIngredients,['eggs','fresh apples']);
-  assert.equal(ranked[0].productInfoAvailable,true);
-  assert.deepEqual(ranked[1].matchedIngredients,['strawberries']);
-  assert.equal(ranked[2].productInfoAvailable,false);
-  assert.deepEqual(matchFarmRows(farms,[]).map(farm=>farm.name),['Egg & Orchard Farm','Berry Patch','Local Farm Stand']);
+  assert.deepEqual(farms.map(farm=>farm.type),[
+    'Farm shop / farm stand','Farmers market / local market','Orchard / u-pick','Produce market'
+  ]);
+  assert.equal(farms.length,4);
+});
+test('farm website research sanitizes links and drops unsupported listings',()=>{
+  const directory=validateFarmDirectory({
+    summary:'A broad local food directory.',
+    farms:[
+      {name:'Good Farm',type:'Family farm',town:'Nearby',address:'1 Farm Lane',website:'https://goodfarm.example',description:'A family farm.',offerings:['vegetables','eggs'],seasonalNotes:'U-pick berries in summer.',sourceUrls:['https://goodfarm.example/about','javascript:alert(1)']},
+      {name:'Unverified Listing',type:'Farm',town:'Nearby',address:'',website:'javascript:alert(1)',description:'No source.',offerings:[],seasonalNotes:'',sourceUrls:[]}
+    ]
+  });
+  assert.equal(directory.farms.length,1);
+  assert.equal(directory.farms[0].website,'https://goodfarm.example/');
+  assert.deepEqual(directory.farms[0].sourceUrls,['https://goodfarm.example/about']);
+  assert.deepEqual(directory.farms[0].offerings,['vegetables','eggs']);
 });
 test('Photon fallback keeps named OSM farm shops and relevant markets only',()=>{
   const elements=photonFarmElements([
     {type:'Feature',geometry:{type:'Point',coordinates:[-77.85,40.79]},properties:{name:'Happy Valley Farm',osm_key:'shop',osm_value:'farm',osm_type:'N',osm_id:42,street:'Farm Lane',city:'State College',produce:'apples',products:'eggs'}},
     {type:'Feature',geometry:{type:'Point',coordinates:[-77.86,40.80]},properties:{name:'State College Farmers Market',osm_key:'amenity',osm_value:'marketplace',osm_type:'W',osm_id:43}},
+    {type:'Feature',geometry:{type:'Point',coordinates:[-77.86,40.805]},properties:{name:'Valley Orchard',osm_key:'landuse',osm_value:'orchard',osm_type:'W',osm_id:47}},
+    {type:'Feature',geometry:{type:'Point',coordinates:[-77.86,40.806]},properties:{name:'Fresh Produce Shop',osm_key:'shop',osm_value:'greengrocer',osm_type:'N',osm_id:48}},
     {type:'Feature',geometry:{type:'Point',coordinates:[-77.87,40.81]},properties:{name:'Coffee Shop',osm_key:'amenity',osm_value:'cafe',osm_type:'N',osm_id:44}},
     {type:'Feature',geometry:{type:'Point',coordinates:[-77.87,40.81]},properties:{osm_key:'shop',osm_value:'farm',osm_type:'N',osm_id:45}},
     {type:'Feature',geometry:{type:'Point',coordinates:[]},properties:{name:'Broken location',osm_key:'shop',osm_value:'farm',osm_type:'N',osm_id:46}}
   ]);
-  assert.equal(elements.length,2);
+  assert.equal(elements.length,4);
   assert.equal(elements[0].type,'node');
   assert.equal(elements[0].tags.shop,'farm');
   assert.equal(elements[0].tags['addr:city'],'State College');
@@ -69,6 +83,8 @@ test('Photon fallback keeps named OSM farm shops and relevant markets only',()=>
   assert.equal(elements[0].tags.products,'eggs');
   assert.equal(elements[1].type,'way');
   assert.equal(elements[1].tags.amenity,'marketplace');
+  assert.equal(elements[2].tags.landuse,'orchard');
+  assert.equal(elements[3].tags.shop,'greengrocer');
 });
 test('subscription checkout completion is bound to the signed-in owner and a paid subscription session',()=>{
   const valid={mode:'subscription',client_reference_id:'user-a',metadata:{user_id:'user-a'},subscription:'sub_123',payment_status:'paid'};

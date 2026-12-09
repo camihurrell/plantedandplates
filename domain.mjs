@@ -27,39 +27,53 @@ export function farmRows(elements, center, radius) {
     try { const parsed = new URL(tags.website || tags['contact:website']); if (['https:', 'http:'].includes(parsed.protocol)) website = parsed.href; } catch {}
     const produce = tags.produce || tags['farm:produce'] || tags['shop:produce'] || tags.crop || null;
     const products = tags.products || tags['farm:products'] || tags['shop:products'] || tags['farm:product'] || null;
-    return [{ id: `${item.type}/${item.id}`, name: tags.name, lat: point.lat, lon: point.lon, miles: Math.round(distance * 10) / 10, type: tags.shop === 'farm' ? 'Farm shop / farm stand' : 'Farmers market', address: [tags['addr:housenumber'], tags['addr:street'], tags['addr:city'], tags['addr:postcode']].filter(Boolean).join(' '), hours: tags.opening_hours || null, produce, products, website, source: `https://www.openstreetmap.org/${item.type}/${item.id}`, directions: `https://www.google.com/maps/dir/?api=1&destination=${point.lat},${point.lon}` }];
-  }).sort((a,b) => a.miles-b.miles).filter((item,index,array) => array.findIndex(other => other.name.toLowerCase() === item.name.toLowerCase() && milesBetween(other,item) < .1) === index).slice(0,30);
+    const type = tags.shop === 'farm' ? 'Farm shop / farm stand'
+      : tags.amenity === 'marketplace' ? 'Farmers market / local market'
+      : tags.landuse === 'orchard' ? 'Orchard / u-pick'
+      : tags.landuse === 'vineyard' ? 'Vineyard'
+      : tags.shop === 'greengrocer' ? 'Produce market'
+      : 'Local farm';
+    return [{ id: `${item.type}/${item.id}`, name: tags.name, lat: point.lat, lon: point.lon, miles: Math.round(distance * 10) / 10, type, address: [tags['addr:housenumber'], tags['addr:street'], tags['addr:city'], tags['addr:postcode']].filter(Boolean).join(' '), hours: tags.opening_hours || null, produce, products, website, source: `https://www.openstreetmap.org/${item.type}/${item.id}`, directions: `https://www.google.com/maps/dir/?api=1&destination=${point.lat},${point.lon}` }];
+  }).sort((a,b) => a.miles-b.miles).filter((item,index,array) => array.findIndex(other => other.name.toLowerCase() === item.name.toLowerCase() && milesBetween(other,item) < .1) === index).slice(0,40);
 }
 
-const farmIngredientQualifiers = new Set(['fresh','local','organic','ripe','large','small','whole','chopped','diced','minced','sliced','grated','shredded','ground','dried','frozen','cooked','raw']);
-function normalizedFarmText(value) {
-  return String(value || '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim().replace(/\s+/g, ' ');
-}
-function singularVariant(value) {
-  if (value.endsWith('ies') && value.length > 4) return value.slice(0, -3) + 'y';
-  if (value.endsWith('s') && !value.endsWith('ss') && value.length > 3) return value.slice(0, -1);
-  return value;
-}
-function farmIngredientVariants(value) {
-  const normalized = normalizedFarmText(value);
-  const core = normalized.split(' ').filter(word => !farmIngredientQualifiers.has(word)).join(' ');
-  const values = new Set([normalized, core].filter(Boolean));
-  for (const phrase of [...values]) {
-    values.add(phrase.split(' ').map(singularVariant).join(' '));
+export const farmDirectorySchema = {
+  type: 'object', additionalProperties: false, required: ['summary','farms'],
+  properties: {
+    summary: { type: 'string' },
+    farms: { type: 'array', items: {
+      type: 'object', additionalProperties: false,
+      required: ['name','type','town','address','website','description','offerings','seasonalNotes','sourceUrls'],
+      properties: {
+        name: { type: 'string' }, type: { type: 'string' }, town: { type: 'string' },
+        address: { type: 'string' }, website: { type: ['string','null'] },
+        description: { type: 'string' }, offerings: { type: 'array', items: { type: 'string' } },
+        seasonalNotes: { type: 'string' }, sourceUrls: { type: 'array', items: { type: 'string' } }
+      }
+    }}
   }
-  return [...values].filter(Boolean);
+};
+function safeFarmUrl(value) {
+  try { const url = new URL(value); return ['https:','http:'].includes(url.protocol) ? url.href : null; }
+  catch { return null; }
 }
-function containsFarmProduct(listing, ingredient) {
-  const haystack = ' ' + normalizedFarmText(listing) + ' ';
-  return farmIngredientVariants(ingredient).some(variant => haystack.includes(' ' + variant + ' '));
-}
-export function matchFarmRows(farms, requestedIngredients = []) {
-  const requested = ingredientList(requestedIngredients).slice(0, 15);
-  return (Array.isArray(farms) ? farms : []).map(farm => {
-    const productListing = [farm.produce, farm.products].filter(Boolean).join('; ');
-    const matchedIngredients = requested.filter(ingredient => containsFarmProduct(productListing, ingredient));
-    return { ...farm, matchedIngredients, productInfoAvailable: Boolean(productListing.trim()) };
-  }).sort((a, b) => b.matchedIngredients.length - a.matchedIngredients.length || a.miles - b.miles);
+export function validateFarmDirectory(value) {
+  if (!value || !Array.isArray(value.farms)) throw new Error('The local farm search returned an invalid directory.');
+  const farms = value.farms.slice(0,16).flatMap(farm => {
+    if (!farm || typeof farm.name !== 'string' || !farm.name.trim()) return [];
+    const website = typeof farm.website === 'string' ? safeFarmUrl(farm.website) : null;
+    const sourceUrls = [...new Set((Array.isArray(farm.sourceUrls) ? farm.sourceUrls : []).map(safeFarmUrl).filter(Boolean))].slice(0,4);
+    if (!sourceUrls.length && website) sourceUrls.push(website);
+    if (!sourceUrls.length) return [];
+    return [{
+      name: cleanText(farm.name,140), type: cleanText(farm.type,80) || 'Local farm or food producer',
+      town: cleanText(farm.town,100), address: cleanText(farm.address,180), website,
+      description: cleanText(farm.description,500),
+      offerings: (Array.isArray(farm.offerings) ? farm.offerings : []).filter(x => typeof x === 'string').map(x => cleanText(x,70)).filter(Boolean).slice(0,10),
+      seasonalNotes: cleanText(farm.seasonalNotes,320), sourceUrls
+    }];
+  });
+  return { summary: cleanText(value.summary,500), farms };
 }
 const strings = { type: 'array', items: { type: 'string' } };
 export const recipeSchema = { type: 'object', additionalProperties: false, required: ['title','description','servings','minutes','ingredients','steps','flavorTip','seasonalTip','shoppingList'], properties: {

@@ -98,7 +98,9 @@ Nominatim's one-request-per-second policy with a database-backed service gate.
 Farm mapping coverage can be incomplete. No farm names or stock claims are
 invented. Recipe history currently displays the newest 150 recipes.
 
-All protected requests verify signed Neon JWTs with issuer/audience checks.
+All protected requests verify signed Neon JWTs against Neon JWKS and require the configured issuer. The audience claim is checked against the expected origin when present; Neon Managed Auth tokens without an `aud` claim are accepted. `tests.mjs` covers both the audience-present and audience-absent cases.
+
+The browser client uses the Better Auth JWT plugin. Its token endpoint returns `data.token`; the cached Better Auth session stores the same JWT at `data.session.token`. See [the JWT retrieval helper](./auth-token.mjs) and the [Neon Auth SDK migration plan](./docs/neon-auth-migration.md).
 All recipe and pantry queries scope data to the verified account ID. Paid status comes from server data and verified active/trialing Stripe subscriptions
 (or grandfathered verified one-time payments), not browser parameters.
 The publicly shared demo account is for sample data; don't enter private data.

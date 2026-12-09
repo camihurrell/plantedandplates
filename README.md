@@ -51,8 +51,8 @@ The local-food discovery page uses external search and directory links; it does 
    needed. Leave normal email verification enabled if desired.
 4. In Stripe, create a Product named **Planted & Plated Kitchen Pass** and an
    active recurring Price of **$10.00 USD every month**. Copy its `price_...`
-   ID into Vercel as `STRIPE_PRICE_ID`. Add the Stripe publishable key as
-   `STRIPE_PUBLISHABLE_KEY` and the secret API key as `STRIPE_SECRET_KEY`.
+   ID into Vercel as `STRIPE_PRICE_ID`. Add the matching publishable key as
+   `STRIPE_PUBLISHABLE_KEY` and secret API key as `STRIPE_SECRET_KEY`.
 5. In Stripe Billing settings, enable the Customer Portal and allow customers to
    update payment methods and cancel subscriptions. The Kitchen Pass page links
    paid subscribers to this hosted portal for self-service management.

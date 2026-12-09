@@ -1,4 +1,4 @@
-import { createAuthClient } from '@neondatabase/auth';
+import { createAuthClient } from '@neon/auth';
 import { getNeonAuthToken } from './auth-token.mjs';
 
 const controls = document.querySelector('#account-controls');

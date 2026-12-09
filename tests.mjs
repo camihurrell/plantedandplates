@@ -114,11 +114,19 @@ test('signed Neon tokens require trusted key, issuer, audience and an actual use
   await new Promise(resolve=>jwks.listen(0,'127.0.0.1',resolve));
   const origin='http://127.0.0.1:'+jwks.address().port;
   process.env.NEON_AUTH_BASE_URL=origin+'/auth';
-  const token=async(payload={},issuer=origin,audience=origin,key=keys.privateKey)=>new SignJWT({email:'cook@example.com',name:'Cook',role:'authenticated',...payload}).setProtectedHeader({alg:'EdDSA',kid:'trusted'}).setSubject('user-a').setIssuer(issuer).setAudience(audience).setExpirationTime('5m').sign(key);
+  process.env.NEON_AUTH_JWKS_URL=origin+'/.well-known/jwks.json';
+  const token=async(payload={},issuer=origin,audience=origin,key=keys.privateKey)=>{
+    const jwt=new SignJWT({email:'cook@example.com',name:'Cook',role:'authenticated',...payload}).setProtectedHeader({alg:'EdDSA',kid:'trusted'}).setSubject('user-a').setIssuer(issuer).setExpirationTime('5m');
+    if(audience!==null)jwt.setAudience(audience);
+    return jwt.sign(key);
+  };
   try{
     const user=await authenticate({headers:{authorization:'Bearer '+await token()}});assert.equal(user.id,'user-a');
+    // Neon Managed Auth tokens can omit aud; issuer + trusted EdDSA signature are authoritative.
+    const noAudience=await token({},origin,null);
+    assert.equal((await authenticate({headers:{authorization:'Bearer '+noAudience}})).id,'user-a');
     for(const invalid of [await token({},'https://attacker.test'),await token({},origin,'wrong-audience'),await token({role:'anonymous'}),await token({banned:true}),await token({email:null})])await assert.rejects(()=>authenticate({headers:{authorization:'Bearer '+invalid}}),e=>e.status===401);
     const attacker=await generateKeyPair('EdDSA');
     await assert.rejects(()=>token({},origin,origin,attacker.privateKey).then(value=>authenticate({headers:{authorization:'Bearer '+value}})),e=>e.status===401);
-  }finally{jwks.close();delete process.env.NEON_AUTH_BASE_URL;}
+  }finally{jwks.close();delete process.env.NEON_AUTH_BASE_URL;delete process.env.NEON_AUTH_JWKS_URL;}
 });

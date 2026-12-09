@@ -1,4 +1,5 @@
 import { createAuthClient } from '@neondatabase/auth';
+import { getNeonAuthToken } from './auth-token.mjs';
 
 const controls = document.querySelector('#account-controls');
 const url = import.meta.env.VITE_NEON_AUTH_URL;
@@ -37,7 +38,7 @@ export function openAuth(next = 'login') { open(next); }
 export async function getToken() {
   if (!auth) throw new Error('Account service is temporarily unavailable.');
   const result = typeof auth.token === 'function' ? await auth.token() : await auth.getSession();
-  const token = result?.data?.token || result?.data?.session?.access_token;
+  const token = getNeonAuthToken(result);
   if (!token) { open('login'); throw new Error('Please log in to use your kitchen.'); }
   return token;
 }

@@ -4,7 +4,7 @@ import Stripe from 'stripe';
 import { sql, ensureSchema, ensureProfile } from './db.mjs';
 import { FREE_RECIPES, DAILY_PAID_RECIPES, cleanText, ingredientList, validPreferences, recipeSchema, recipeCollectionSchema, dessertCollectionSchema, validateRecipeCollection, validateDessertCollection, farmRows } from './domain.mjs';
 
-const APP_URL = process.env.APP_URL || 'https://plantedandplates.vercel.app';
+const APP_URL = process.env.APP_URL || 'https://plantedandplates-plated-and-planted.vercel.app';
 let keySet, stripeClient;
 export class HttpError extends Error { constructor(status,message,code='REQUEST_FAILED'){super(message);this.status=status;this.code=code;} }
 function stripe() {

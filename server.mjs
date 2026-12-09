@@ -6,6 +6,32 @@ import { FREE_RECIPES, DAILY_PAID_RECIPES, cleanText, ingredientList, validPrefe
 
 const APP_URL = process.env.APP_URL || 'https://plantedandplates.vercel.app';
 let keySet, keySetUrl, stripeClient;
+
+// Vercel can serve the same production deployment through more than one alias.
+// Accept only configured Vercel hostnames and the project's known stable alias;
+// do not broadly trust arbitrary *.vercel.app origins.
+function originOf(value) {
+  if (!value) return null;
+  try {
+    const url = new URL(value.includes('://') ? value : 'https://' + value);
+    return ['https:', 'http:'].includes(url.protocol) ? url.origin : null;
+  } catch { return null; }
+}
+export function isAllowedOrigin(origin, env = process.env) {
+  if (!origin) return true;
+  const requestOrigin = originOf(origin);
+  if (!requestOrigin) return false;
+  const allowed = new Set([
+    originOf(env.APP_URL || APP_URL),
+    'https://plantedandplates-plated-and-planted.vercel.app',
+    'http://localhost:5173'
+  ].filter(Boolean));
+  for (const name of ['VERCEL_URL', 'VERCEL_PROJECT_PRODUCTION_URL', 'VERCEL_BRANCH_URL']) {
+    const configuredOrigin = originOf(env[name]);
+    if (configuredOrigin) allowed.add(configuredOrigin);
+  }
+  return allowed.has(requestOrigin);
+}
 export class HttpError extends Error { constructor(status,message,code='REQUEST_FAILED'){super(message);this.status=status;this.code=code;} }
 function stripe() {
   if (!process.env.STRIPE_SECRET_KEY) throw new HttpError(503,'Checkout is temporarily unavailable. Please try again later.','PAYMENTS_NOT_CONFIGURED');
@@ -325,7 +351,7 @@ export default async function handler(req,res) {
     if(!methods[action].includes(req.method)){res.setHeader('Allow',methods[action].join(', '));throw new HttpError(405,'That action is not supported.');}
     if(action==='health'){res.statusCode=200;res.end(JSON.stringify({ai:!!process.env.OPENAI_API_KEY,payments:!!(process.env.STRIPE_SECRET_KEY&&process.env.STRIPE_PRICE_ID),webhook:!!process.env.STRIPE_WEBHOOK_SECRET,database:!!(process.env.DATABASE_URL||process.env.POSTGRES_URL)}));return;}
     if(action==='webhook'){res.statusCode=200;res.end(JSON.stringify(await webhook(req)));return;}
-    if(req.headers.origin && ![new URL(APP_URL).origin,`https://${process.env.VERCEL_URL}`,`http://localhost:5173`].includes(req.headers.origin))throw new HttpError(403,'This request is not allowed.');
+    if(!isAllowedOrigin(req.headers.origin))throw new HttpError(403,'This request is not allowed.');
     const user=await authenticate(req),profile=await ensureProfile(user),db=sql();
     let output;
     if(action==='profile')output=await profileData(profile);

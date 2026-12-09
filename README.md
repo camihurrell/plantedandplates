@@ -95,16 +95,12 @@ to avoid the previous host's native Rollup signing issue.
 
 Free accounts receive three generated recipes total; Kitchen Pass and demo
 accounts receive up to 30 per UTC day. Failed generations release their quota
-reservation. Farm lookups are rate-limited, cache geocoding/listings, and respect
-Nominatim's one-request-per-second policy with a database-backed service gate.
-Farm discovery combines OpenStreetMap map listings with cached OpenAI web research
-using the Responses API web_search tool. Web research looks for official farm,
-market, CSA and food-hub pages and summarizes broad offerings and seasonal notes;
-it is not an ingredient matcher or a live inventory feed. Only source-backed farm
-profiles are displayed. Seasonal availability, opening hours and public access
-must be confirmed with each producer. Orchard/vineyard map areas do not imply
-public access. Map coverage can be incomplete. Recipe history currently displays
-the newest 150 recipes.
+reservation. Local-food discovery builds location-specific searches and links to
+independent directories such as USDA Local Food Directories and LocalHarvest, plus
+Pennsylvania-specific directories when the entered location identifies PA. Search
+results are hosted by those external services; Planted & Plated does not claim
+complete coverage, live inventory, exact distances, hours or availability. Recipe
+history currently displays the newest 150 recipes.
 
 All protected requests verify signed Neon JWTs against Neon JWKS and require the configured issuer. The audience claim is checked against the expected origin when present; Neon Managed Auth tokens without an `aud` claim are accepted. `tests.mjs` covers both the audience-present and audience-absent cases.
 
@@ -132,5 +128,6 @@ The publicly shared demo account is for sample data; don't enter private data.
 - https://neon.com/docs/auth/guides/plugins/jwt
 - https://developers.openai.com/api/docs/guides/structured-outputs
 - https://docs.stripe.com/payments/checkout
-- https://operations.osmfoundation.org/policies/nominatim/
-- https://wiki.openstreetmap.org/wiki/Overpass_API
+- https://www.ams.usda.gov/services/local-regional/food-directories
+- https://extension.psu.edu/farm-market-finder
+- https://www.localharvest.org/

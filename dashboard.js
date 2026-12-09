@@ -169,7 +169,7 @@ $('#local-form').addEventListener('submit',async event=>{
     result.farms.forEach(farm=>{
       if(!Number.isFinite(Number(farm.lat))||!Number.isFinite(Number(farm.lon)))return;
       const marker=L.marker([Number(farm.lat),Number(farm.lon)]).addTo(farmMapInstance);
-      const matched=farm.matchedIngredients?.length?'Listing mentions: '+farm.matchedIngredients.join(', '):'No requested products explicitly listed';
+      const matched=farm.matchedIngredients?.length?'Listing mentions: '+farm.matchedIngredients.join(', '):result.requestedIngredients?.length?'No requested products explicitly listed':(farm.produce||farm.products?'Product details listed':'No product details listed');
       const popup='<strong>'+esc(farm.name)+'</strong><br>'+esc(farm.type)+' · '+esc(farm.miles)+' mi<br>'+esc(matched)+(farm.address?'<br>'+esc(farm.address):'')+'<br><a href="'+esc(farm.directions)+'" target="_blank" rel="noopener noreferrer">Directions</a>';
       marker.bindPopup(popup);farmMarkers.push(marker);
     });
@@ -181,7 +181,9 @@ $('#local-form').addEventListener('submit',async event=>{
       const sourcingNote=farm.matchedIngredients?.length
         ? `<p class="farm-match"><strong>Listing mentions:</strong> ${esc(farm.matchedIngredients.join(', '))}</p>${listedProducts?'<p><strong>Other listed products:</strong> '+esc(listedProducts)+'</p>':''}`
         : listedProducts
-          ? `<p><strong>Listed products:</strong> ${esc(listedProducts)}</p><p class="small-note">The listing does not explicitly name your requested ingredients. Ask the farm what is available.</p>`
+          ? (result.requestedIngredients?.length
+            ? `<p><strong>Listed products:</strong> ${esc(listedProducts)}</p><p class="small-note">The listing does not explicitly name your requested ingredients. Ask the farm what is available.</p>`
+            : `<p><strong>Listed products:</strong> ${esc(listedProducts)}</p>`)
           : '<p class="small-note">No product details are published in this map listing. Contact the farm to ask what they grow or sell.</p>';
       return `<article class="farm-card ${farm.matchedIngredients?.length?'has-farm-match':''}"><div class="farm-card-heading"><span class="eyebrow">${esc(farm.type)}</span><span class="distance">${farm.miles} mi</span></div><h3>${esc(farm.name)}</h3><p>${farm.address?esc(farm.address):'See the map for this location.'}</p>${sourcingNote}${farm.hours?`<p class="small-note"><strong>Listed hours:</strong> ${esc(farm.hours)}</p>`:'<p class="small-note">Confirm current opening hours before visiting.</p>'}<div class="farm-links"><a class="text-link" href="${esc(farm.directions)}" target="_blank" rel="noopener noreferrer">Directions ↗</a>${farm.website?`<a class="text-link" href="${esc(farm.website)}" target="_blank" rel="noopener noreferrer">Website ↗</a>`:''}<a href="${esc(farm.source)}" target="_blank" rel="noopener noreferrer">Source listing</a></div></article>`;
     }).join(''):'<div class="empty-state"><h3>No mapped farm shops or farmers markets in this radius.</h3><p>Try a wider distance or a nearby town. This community directory does not include every farm.</p></div>';

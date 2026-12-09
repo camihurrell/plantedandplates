@@ -88,11 +88,11 @@ test('Photon fallback keeps named OSM farm shops and relevant markets only',()=>
 });
 
 test('Stripe billing readiness requires matching API key modes, a price, and a webhook secret',()=>{
-  const base={STRIPE_SECRET_KEY:'sk_test_example',STRIPE_PUBLISHABLE_KEY:'pk_test_example',STRIPE_PRICE_ID:'price_test_example'};
+  const base={STRIPE_SECRET_KEY:'sk_test_example',STRIPE_PRICE_ID:'price_test_example'};
   assert.deepEqual(stripeConfiguration(base),{checkout:true,webhook:false,payments:false,mode:'test'});
   assert.deepEqual(stripeConfiguration({...base,STRIPE_WEBHOOK_SECRET:'whsec_test_example'}),{checkout:true,webhook:true,payments:true,mode:'test'});
-  assert.deepEqual(stripeConfiguration({...base,STRIPE_PUBLISHABLE_KEY:'pk_live_example',STRIPE_WEBHOOK_SECRET:'whsec_test_example'}),{checkout:false,webhook:true,payments:false,mode:null});
   assert.deepEqual(stripeConfiguration({...base,STRIPE_PRICE_ID:'',STRIPE_WEBHOOK_SECRET:'whsec_test_example'}),{checkout:false,webhook:true,payments:false,mode:null});
+  assert.deepEqual(stripeConfiguration({...base,STRIPE_SECRET_KEY:'sk_live_example',STRIPE_WEBHOOK_SECRET:'whsec_live_example'}),{checkout:true,webhook:true,payments:true,mode:'live'});
   assert.deepEqual(stripeConfiguration({}),{checkout:false,webhook:false,payments:false,mode:null});
 });
 

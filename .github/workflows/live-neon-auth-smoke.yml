@@ -1,0 +1,104 @@
+name: Live Neon Auth SDK smoke test
+
+on:
+  push:
+    branches:
+      - chore/migrate-neon-auth-sdk
+
+permissions:
+  contents: read
+
+jobs:
+  live-auth-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Exercise signup, session, JWT and backend verification
+        env:
+          NEON_AUTH_BASE_URL: https://ep-floral-salad-bc2axhky.neonauth.c-16.us-east-1.aws.neon.tech/neondb/auth
+          APP_ORIGIN: https://plantedandplates.vercel.app
+        run: |
+          node --input-type=module <<'NODE'
+          import { randomUUID } from 'node:crypto';
+          import { createAuthClient } from '@neon/auth';
+          import { authenticate } from './server.mjs';
+          import { getNeonAuthToken } from './auth-token.mjs';
+
+          const baseUrl = process.env.NEON_AUTH_BASE_URL;
+          const origin = process.env.APP_ORIGIN;
+          if (!baseUrl || !origin) throw new Error('Smoke-test configuration missing');
+
+          const nativeFetch = globalThis.fetch;
+          const cookies = new Map();
+          globalThis.fetch = async (input, init = {}) => {
+            const headers = new Headers(input instanceof Request ? input.headers : undefined);
+            for (const [key, value] of new Headers(init.headers || {})) headers.set(key, value);
+            headers.set('origin', origin);
+            if (cookies.size) headers.set('cookie', [...cookies].map(([key, value]) => key + '=' + value).join('; '));
+            const response = await nativeFetch(input, { ...init, headers });
+            const setCookies = typeof response.headers.getSetCookie === 'function'
+              ? response.headers.getSetCookie()
+              : [response.headers.get('set-cookie')].filter(Boolean);
+            for (const raw of setCookies) {
+              const [pair, ...attributes] = raw.split(';');
+              const separator = pair.indexOf('=');
+              if (separator < 1) continue;
+              const name = pair.slice(0, separator).trim();
+              const value = pair.slice(separator + 1).trim();
+              const expired = attributes.some(attribute =>
+                /^\s*max-age=0\s*$/i.test(attribute) ||
+                /^\s*expires=/i.test(attribute) && Date.parse(attribute.slice(attribute.indexOf('=') + 1)) <= Date.now()
+              );
+              if (expired || !value) cookies.delete(name);
+              else cookies.set(name, value);
+            }
+            return response;
+          };
+
+          const auth = createAuthClient(baseUrl);
+          const email = 'sdk-smoke-' + randomUUID() + '@example.com';
+          const password = 'Sm0ke-' + randomUUID() + '!';
+          let userId = null;
+          let sessionEstablished = false;
+          try {
+            const signup = await auth.signUp.email({
+              email,
+              password,
+              name: 'Temporary Neon SDK smoke test',
+              callbackURL: origin + '/'
+            });
+            if (signup.error) throw new Error('Signup failed: ' + (signup.error.code || signup.error.message || 'unknown error'));
+            userId = signup.data?.user?.id || signup.data?.session?.user?.id || null;
+            if (userId) console.log('SMOKE_AUTH_USER_ID=' + userId);
+
+            const session = await auth.getSession();
+            const user = session.data?.user || session.data?.session?.user || signup.data?.user;
+            if (session.error || !user?.id) throw new Error('Session retrieval failed');
+            userId = user.id;
+            sessionEstablished = true;
+            console.log('SMOKE_AUTH_USER_ID=' + userId);
+
+            const tokenResult = await auth.token();
+            const token = getNeonAuthToken(tokenResult);
+            if (!token) throw new Error('Neon JWT plugin did not return a token');
+
+            const verified = await authenticate({
+              headers: { authorization: 'Bearer ' + token }
+            });
+            if (verified.id !== user.id || verified.email !== email) {
+              throw new Error('Application backend verified a different identity');
+            }
+            console.log('LIVE_AUTH_SMOKE=PASS signup=session=jwt=backend-verification');
+          } finally {
+            if (sessionEstablished) {
+              const signedOut = await auth.signOut();
+              if (signedOut.error) console.log('SMOKE_SIGNOUT_WARNING=' + (signedOut.error.code || 'unknown'));
+            }
+            globalThis.fetch = nativeFetch;
+          }
+          NODE

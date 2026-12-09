@@ -1,8 +1,9 @@
 import { authReady, getUser, getToken, openAuth } from './auth.js';
+import { localDiscoveryLinks } from './domain.mjs';
 const $=selector=>document.querySelector(selector);
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const params=new URLSearchParams(location.search);
-let accountId=null,profile=null,recipes=[],activeRecipe=null,loadingAccount=false,farmMapInstance=null,embeddedCheckout=null;
+let accountId=null,profile=null,recipes=[],activeRecipe=null,loadingAccount=false,embeddedCheckout=null;
 function note(text){$('#app-message').textContent=text;$('#app-message').hidden=!text;}
 async function api(action,method='GET',data){
   const owner=getUser()?.id;
@@ -38,7 +39,7 @@ function paintPantry(){
   $('#pantry-chips').replaceChildren(...profile.pantry.map(item=>{const chip=document.createElement('span');chip.textContent=item;return chip;}));
 }
 async function loadAccount(user){
-  if(!user){accountId=null;profile=null;recipes=[];activeRecipe=null;$('#account-gate').hidden=false;$('#kitchen-app').hidden=false;$('#welcome').textContent='Your next good meal starts here.';$('#plan-label').textContent='Explore your kitchen';$('#generated-recipe').replaceChildren();$('#recipe-box').replaceChildren();$('#farm-list').replaceChildren();$('#farm-map').replaceChildren();$('#pantry-items').value='';$('#cook-ingredients').value=params.get('ingredients')||'';$('#farm-location').value=params.get('location')||'';$('#cook-avoid').value='';$('#cook-request').value='';$('#cook-diet').value='Any';$('#cook-servings').value='2';$('#cook-minutes').value='30';$('#dessert-ingredients').value='';$('#dessert-servings').value='2';$('#dessert-minutes').value='30';$('#dessert-diet').value='Any';$('#dessert-avoid').value='';$('#dessert-request').value='';$('#dessert-results').replaceChildren();$('#pantry-chips').replaceChildren();$('#pantry-status').textContent='';$('#farm-status').textContent='';$('#recipe-allowance').textContent='Create an account, then subscribe for $10/month to unlock your kitchen.';$('#demo-notice').hidden=true;$('#checkout-button').disabled=false;$('#checkout-button').hidden=false;$('#checkout-button').textContent='Get my Kitchen Pass →';$('#manage-subscription-button').hidden=true;$('#stripe-checkout').hidden=true;if(embeddedCheckout){embeddedCheckout.destroy();embeddedCheckout=null;}paintRecipes();note('');return;}
+  if(!user){accountId=null;profile=null;recipes=[];activeRecipe=null;$('#account-gate').hidden=false;$('#kitchen-app').hidden=false;$('#welcome').textContent='Your next good meal starts here.';$('#plan-label').textContent='Explore your kitchen';$('#generated-recipe').replaceChildren();$('#recipe-box').replaceChildren();$('#farm-list').replaceChildren();$('#pantry-items').value='';$('#cook-ingredients').value=params.get('ingredients')||'';$('#farm-location').value=params.get('location')||'';$('#cook-avoid').value='';$('#cook-request').value='';$('#cook-diet').value='Any';$('#cook-servings').value='2';$('#cook-minutes').value='30';$('#dessert-ingredients').value='';$('#dessert-servings').value='2';$('#dessert-minutes').value='30';$('#dessert-diet').value='Any';$('#dessert-avoid').value='';$('#dessert-request').value='';$('#dessert-results').replaceChildren();$('#pantry-chips').replaceChildren();$('#pantry-status').textContent='';$('#farm-status').textContent='';$('#recipe-allowance').textContent='Create an account, then subscribe for $10/month to unlock your kitchen.';$('#demo-notice').hidden=true;$('#checkout-button').disabled=false;$('#checkout-button').hidden=false;$('#checkout-button').textContent='Get my Kitchen Pass →';$('#manage-subscription-button').hidden=true;$('#stripe-checkout').hidden=true;if(embeddedCheckout){embeddedCheckout.destroy();embeddedCheckout=null;}paintRecipes();note('');return;}
   if(accountId===user.id || loadingAccount)return;
   loadingAccount=true;accountId=user.id;$('#account-gate').hidden=true;$('#kitchen-app').hidden=false;note('Opening your kitchen…');
   try{
@@ -138,49 +139,21 @@ document.addEventListener('click',async event=>{
 });
 $('#detail-dialog .close').addEventListener('click',()=>$('#detail-dialog').close());
 $('#detail-dialog').addEventListener('click',event=>{if(event.target===$('#detail-dialog')){const r=event.target.getBoundingClientRect();if(event.clientX<r.left||event.clientX>r.right||event.clientY<r.top||event.clientY>r.bottom)event.target.close();}});
-$('#local-form').addEventListener('submit',async event=>{
-  event.preventDefault();const button=$('#farm-button');button.disabled=true;button.textContent='Finding good places nearby…';$('#farm-status').textContent='Searching local farm listings and farm websites. This can take a little while.';$('#farm-list').replaceChildren();$('#farm-map').replaceChildren();
-  try{
-    const result=await api('farms','POST',{location:$('#farm-location').value,radius:Number($('#farm-radius').value)});
-    const mapCount=result.farms.length,webFarms=result.researchedFarms||[];
-    $('#farm-status').textContent=`${webFarms.length||mapCount?'Available results: '+webFarms.length+' website profiles and '+mapCount+' map listings.':'Search coverage is currently unavailable or incomplete—not evidence that there are no local farms.'} Search area: ${result.radius} miles around ${result.center.name}. ${result.researchSummary||''} Check each farm's site for current details.`;
-    const {lat,lon}=result.center;
-    if(farmMapInstance){farmMapInstance.remove();farmMapInstance=null;}
-    $('#farm-map').replaceChildren();
-    if(!window.L)throw new Error('The map library could not load. Please refresh and try again.');
-    const mapNode=document.createElement('div');mapNode.id='farm-leaflet-map';mapNode.setAttribute('role','region');mapNode.setAttribute('aria-label','Map showing nearby farms, orchards, produce markets and farmers markets');$('#farm-map').append(mapNode);
-    farmMapInstance=L.map(mapNode,{scrollWheelZoom:false}).setView([lat,lon],12);
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a>'}).addTo(farmMapInstance);
-    L.circleMarker([lat,lon],{radius:7,color:'#526044',weight:2,fillColor:'#d8dfc4',fillOpacity:1}).addTo(farmMapInstance).bindPopup('<strong>'+esc(result.center.name)+'</strong><br>Search location');
-    const farmMarkers=[];
-    result.farms.forEach(farm=>{
-      if(!Number.isFinite(Number(farm.lat))||!Number.isFinite(Number(farm.lon)))return;
-      const marker=L.marker([Number(farm.lat),Number(farm.lon)]).addTo(farmMapInstance);
-      const popup='<strong>'+esc(farm.name)+'</strong><br>'+esc(farm.type)+' · '+esc(farm.miles)+' mi'+(farm.address?'<br>'+esc(farm.address):'')+'<br><a href="'+esc(farm.directions)+'" target="_blank" rel="noopener noreferrer">Directions</a>';
-      marker.bindPopup(popup);farmMarkers.push(marker);
-    });
-    if(farmMarkers.length){const bounds=L.featureGroup(farmMarkers).getBounds().extend([lat,lon]);farmMapInstance.fitBounds(bounds.pad(.18),{maxZoom:13});}
-    else{farmMapInstance.setView([lat,lon],11);}
-    requestAnimationFrame(()=>farmMapInstance?.invalidateSize());
-    const webSection=webFarms.length
-      ? '<section class="farm-directory-section"><div class="farm-directory-heading"><span class="eyebrow">BEYOND THE MAP</span><h3>Farm websites &amp; local food makers</h3><p>Broader local discovery from farm websites, market pages, CSA listings and regional food directories.</p></div><div class="farm-list">'+webFarms.map(farm=>{
-        const offerings=farm.offerings?.length?'<div class="farm-offerings">'+farm.offerings.map(item=>'<span>'+esc(item)+'</span>').join('')+'</div>':'';
-        const sources=(farm.sourceUrls||[]).slice(0,3).map((url,index)=>'<a href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">'+(index===0?'Source':'More info')+' ↗</a>').join('');
-        const searchAddress=[farm.name,farm.address,farm.town,result.center.name].filter(Boolean).join(', ');
-        const directions='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(searchAddress);
-        return '<article class="farm-card web-farm-card"><div class="farm-card-heading"><span class="eyebrow">'+esc(farm.type)+'</span><span class="distance">'+esc(farm.town||'Local area')+'</span></div><h3>'+esc(farm.name)+'</h3>'+(farm.address?'<p>'+esc(farm.address)+'</p>':'')+(farm.description?'<p>'+esc(farm.description)+'</p>':'')+offerings+(farm.seasonalNotes?'<p class="farm-seasonal"><strong>Seasonal notes:</strong> '+esc(farm.seasonalNotes)+'</p>':'')+'<div class="farm-links">'+(farm.website?'<a class="text-link" href="'+esc(farm.website)+'" target="_blank" rel="noopener noreferrer">Farm website ↗</a>':'')+'<a class="text-link" href="'+esc(directions)+'" target="_blank" rel="noopener noreferrer">Directions ↗</a>'+sources+'</div></article>';
-      }).join('')+'</div></section>'
-      : '<section class="farm-directory-section"><div class="empty-state"><h3>Website research is temporarily unavailable.</h3><p>Use any available map listings or the regional directories below.</p></div></section>';
-    const mappedSection=result.farms.length
-      ? '<section class="farm-directory-section"><div class="farm-directory-heading"><span class="eyebrow">ON THE MAP</span><h3>Nearby farms, orchards &amp; markets</h3><p>Community map listings. Some agricultural sites may not offer public sales or visits, so check before heading out.</p></div><div class="farm-list">'+result.farms.map(farm=>{
-        const listedProducts=[farm.produce,farm.products].filter(Boolean).join('; ');
-        return '<article class="farm-card"><div class="farm-card-heading"><span class="eyebrow">'+esc(farm.type)+'</span><span class="distance">'+esc(farm.miles)+' mi</span></div><h3>'+esc(farm.name)+'</h3><p>'+ (farm.address?esc(farm.address):'See the map for this location.')+'</p>'+(listedProducts?'<p><strong>Map listing notes:</strong> '+esc(listedProducts)+'</p>':'')+(farm.hours?'<p class="small-note"><strong>Listed hours:</strong> '+esc(farm.hours)+'</p>':'<p class="small-note">Confirm current opening hours and public access before visiting.</p>')+'<div class="farm-links"><a class="text-link" href="'+esc(farm.directions)+'" target="_blank" rel="noopener noreferrer">Directions ↗</a>'+(farm.website?'<a class="text-link" href="'+esc(farm.website)+'" target="_blank" rel="noopener noreferrer">Website ↗</a>':'')+'<a href="'+esc(farm.source)+'" target="_blank" rel="noopener noreferrer">Map source ↗</a></div></article>';
-      }).join('')+'</div></section>'
-      : '<section class="farm-directory-section"><div class="empty-state"><h3>No map listings retrieved.</h3><p>Map providers may be unavailable or incomplete. This does not mean there are no farms nearby.</p></div></section>';
-    const researchSources=(result.researchSources||[]).slice(0,8);
-    const sourcesSection=researchSources.length?'<section class="farm-research-sources"><span class="eyebrow">RESEARCH SOURCES</span><div class="farm-links">'+researchSources.map(source=>'<a href="'+esc(source.url)+'" target="_blank" rel="noopener noreferrer">'+esc(source.title||new URL(source.url).hostname)+' ↗</a>').join('')+'</div></section>':'';
-    $('#farm-list').innerHTML=webSection+mappedSection+sourcesSection+'<section class="farm-directory-section"><h3>Explore independent local food directories</h3><p>These directories provide another way to discover farms and markets when our search providers are unavailable.</p><div class="farm-links"><a href="https://www.ams.usda.gov/services/local-regional/food-directories" target="_blank" rel="noopener noreferrer">USDA local food directories ↗</a><a href="https://www.google.com/maps/search/?api=1&amp;query='+encodeURIComponent('farm stands and farmers markets near '+result.center.name)+'" target="_blank" rel="noopener noreferrer">Explore farms on Google Maps ↗</a></div></section>';
-  }catch(error){$('#farm-status').textContent=error.message;}finally{button.disabled=false;button.textContent='Find local farms & food →';}
+$('#local-form').addEventListener('submit',event=>{
+  event.preventDefault();
+  const button=$('#farm-button');
+  const location=$('#farm-location').value.trim();
+  const radius=Number($('#farm-radius').value);
+  const result=localDiscoveryLinks(location,radius);
+  if(!result.searches.length){$('#farm-status').textContent='Enter a city, state or ZIP code to build local searches.';return;}
+  button.disabled=true;
+  button.textContent='Preparing local searches…';
+  $('#farm-status').textContent='Your local discovery links are ready for '+result.location+'. These open live third-party searches; they are not an inventory or a guarantee that every nearby producer is listed.';
+  const searchCards=result.searches.map(item=>'<article class="farm-card"><div class="farm-card-heading"><span class="eyebrow">LOCAL SEARCH</span></div><h3>'+esc(item.title)+'</h3><p>'+esc(item.description)+'</p><div class="farm-links"><a class="text-link" href="'+esc(item.url)+'" target="_blank" rel="noopener noreferrer">Search near '+esc(result.location)+' ↗</a></div></article>').join('');
+  const directoryCards=result.directories.map(item=>'<article class="farm-card"><div class="farm-card-heading"><span class="eyebrow">TRUSTED DIRECTORY</span></div><h3>'+esc(item.title)+'</h3><p>'+esc(item.description)+'</p><div class="farm-links"><a class="text-link" href="'+esc(item.url)+'" target="_blank" rel="noopener noreferrer">Browse directory ↗</a></div></article>').join('');
+  $('#farm-list').innerHTML='<section class="farm-directory-section"><div class="farm-directory-heading"><span class="eyebrow">SEARCH THE AREA</span><h3>Explore '+esc(result.location)+'</h3><p>Choose the kind of local food source you want to discover. The map searches use your location and suggested distance.</p></div><div class="farm-list">'+searchCards+'</div></section><section class="farm-directory-section"><div class="farm-directory-heading"><span class="eyebrow">DIRECTORIES</span><h3>Browse established local-food directories</h3><p>These directories are maintained separately from Planted &amp; Plated. Listings may vary by area and update schedule.</p></div><div class="farm-list">'+directoryCards+'</div></section>';
+  button.disabled=false;
+  button.textContent='Explore local farms & food →';
 });
 $('#manage-subscription-button').addEventListener('click',async()=>{
   const button=$('#manage-subscription-button');button.disabled=true;$('#pass-status').textContent='Opening your secure subscription settings…';

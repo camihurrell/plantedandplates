@@ -31,7 +31,7 @@ recipes, favorites, recipe quotas and payment entitlements live in Neon Postgres
 | `STRIPE_PUBLISHABLE_KEY` | Config / public-safe | Initializes Stripe.js embedded Checkout; returned by the authenticated API |
 | `STRIPE_PRICE_ID` | Config | Active $10 USD/month recurring Stripe Price ID |
 | `STRIPE_WEBHOOK_SECRET` | Secret | Verified subscription lifecycle updates |
-| `APP_URL` | Config | Production origin, defaults to `https://plantedandplates.vercel.app` |
+| `APP_URL` | Config | Production origin, defaults to `https://plantedandplates-plated-and-planted.vercel.app` |
 
 Never add AI keys, Stripe keys or database connection strings with a `VITE_`
 prefix: those would be public in a browser build. No secret values are in source.
@@ -44,7 +44,7 @@ No API key is needed for the OpenStreetMap farm search.
    There is no Vite/React framework preset requirement. Node 22+ is supported.
 2. Keep the existing Neon integration variables. Add AI and Stripe secrets.
 3. In Neon → Better Auth → Configure Auth → Domains, allow exactly
-   `https://plantedandplates.vercel.app`. Add specific preview origins only when
+   `https://plantedandplates-plated-and-planted.vercel.app`. Add specific preview origins only when
    needed. Leave normal email verification enabled if desired.
 4. In Stripe, create a Product named **Planted & Plated Kitchen Pass** and an
    active recurring Price of **$10.00 USD every month**. Copy its `price_...`
@@ -54,7 +54,7 @@ No API key is needed for the OpenStreetMap farm search.
    update payment methods and cancel subscriptions. The Kitchen Pass page links
    paid subscribers to this hosted portal for self-service management.
 6. Add a Stripe webhook destination:
-   `https://plantedandplates.vercel.app/api/app?action=webhook`.
+   `https://plantedandplates-plated-and-planted.vercel.app/api/app?action=webhook`.
    Subscribe to `checkout.session.completed`,
    `checkout.session.async_payment_succeeded`, `customer.subscription.created`,
    `customer.subscription.updated`, and `customer.subscription.deleted`.

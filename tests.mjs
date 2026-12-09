@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { Readable } from 'node:stream';
 import { generateKeyPair, exportJWK, SignJWT } from 'jose';
-import { ingredientList, validPreferences, milesBetween, farmRows, validateFarmDirectory, validateRecipe, validateRecipeCollection, validateDessertCollection } from './domain.mjs';
+import { ingredientList, validPreferences, milesBetween, farmRows, validateFarmDirectory, localDiscoveryLinks, validateRecipe, validateRecipeCollection, validateDessertCollection } from './domain.mjs';
 import handler, { authenticate, subscriptionBelongsTo, quota, rawBody, photonFarmElements, isAllowedOrigin } from './server.mjs';
 import vercelFunction from './api/app.js';
 
@@ -174,4 +174,17 @@ test('signed Neon tokens require trusted key, issuer, audience and an actual use
     const attacker=await generateKeyPair('EdDSA');
     await assert.rejects(()=>token({},origin,origin,attacker.privateKey).then(value=>authenticate({headers:{authorization:'Bearer '+value}})),e=>e.status===401);
   }finally{jwks.close();delete process.env.NEON_AUTH_BASE_URL;delete process.env.NEON_AUTH_JWKS_URL;}
+});
+
+test('local discovery builds location-specific searches and trusted directories without remote API calls',()=>{
+  const result=localDiscoveryLinks('State College, PA',25);
+  assert.equal(result.searches.length,7);
+  assert.ok(result.searches.every(item=>item.url.startsWith('https://www.google.com/')));
+  assert.ok(decodeURIComponent(new URL(result.searches[0].url).searchParams.get('query')).includes('farms and farm stands near State College, PA within 25 miles'));
+  assert.ok(result.directories.some(item=>item.title==='Penn State PA Farm Market Finder'));
+  assert.ok(result.directories.some(item=>item.title==='USDA Local Food Directories'));
+  const national=localDiscoveryLinks('Burlington, VT',50);
+  assert.equal(national.radius,50);
+  assert.ok(!national.directories.some(item=>item.title==='Penn State PA Farm Market Finder'));
+  assert.deepEqual(localDiscoveryLinks('',25).searches,[]);
 });

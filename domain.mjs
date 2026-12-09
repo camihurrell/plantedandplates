@@ -33,7 +33,7 @@ export function farmRows(elements, center, radius) {
 
 const farmIngredientQualifiers = new Set(['fresh','local','organic','ripe','large','small','whole','chopped','diced','minced','sliced','grated','shredded','ground','dried','frozen','cooked','raw']);
 function normalizedFarmText(value) {
-  return String(value || '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim().replace(/\\s+/g, ' ');
+  return String(value || '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim().replace(/\s+/g, ' ');
 }
 function singularVariant(value) {
   if (value.endsWith('ies') && value.length > 4) return value.slice(0, -3) + 'y';

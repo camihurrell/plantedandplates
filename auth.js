@@ -36,7 +36,8 @@ export function getUser() { return signedUser; }
 export function openAuth(next = 'login') { open(next); }
 export async function getToken() {
   if (!auth) throw new Error('Account service is temporarily unavailable.');
-  const token = (await auth.getSession()).data?.session?.token;
+  const result = typeof auth.token === 'function' ? await auth.token() : await auth.getSession();
+  const token = result?.data?.token || result?.data?.session?.access_token;
   if (!token) { open('login'); throw new Error('Please log in to use your kitchen.'); }
   return token;
 }
@@ -133,9 +134,9 @@ form.addEventListener('submit', async event => {
   dialog.querySelector('#switch-account').disabled = true;
   message.textContent = mode === 'signup' ? 'Creating your account…' : 'Logging in…';
   try {
-    const credentials = { email: email.value.trim(), password: password.value, callbackURL: window.location.origin + '/' };
+    const credentials = { email: email.value.trim(), password: password.value };
     const result = mode === 'signup'
-      ? await auth.signUp.email({ ...credentials, name: name.value.trim() })
+      ? await auth.signUp.email({ ...credentials, name: name.value.trim(), callbackURL: window.location.origin + '/' })
       : await auth.signIn.email(credentials);
     if (result.error) { message.textContent = explain(result.error); return; }
     const session = await auth.getSession();
@@ -150,8 +151,13 @@ form.addEventListener('submit', async event => {
         ? 'Your account was created. Check your inbox for a verification email, then log in.'
         : 'Please check your inbox for a verification email, then try logging in.';
     }
-  } catch {
-    message.textContent = 'We couldn’t reach the login service. Check your connection and try again.';
+  } catch (error) {
+    // Browser-to-Neon Auth requests never enter Vercel /api/app runtime logs.
+    // Keep technical details in the browser console without exposing credentials.
+    console.error('Neon Auth login request failed', { name: error?.name, message: error?.message });
+    message.textContent = error instanceof TypeError
+      ? 'The browser could not connect to Neon Auth. Check the browser Console and Network tabs for a blocked request or CORS error.'
+      : 'Login failed before the service returned a response. Open the browser Console for the error, then try again.';
   } finally {
     busy = false;
     for (const field of form.elements) field.disabled = false;

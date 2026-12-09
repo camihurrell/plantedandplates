@@ -11,7 +11,7 @@ else {
 async function seedDemo(){
   const db=sql(),base=(process.env.NEON_AUTH_BASE_URL||process.env.VITE_NEON_AUTH_URL||'').replace(/\/$/,'');
   if(!base)throw new Error('Authentication URL is missing.');
-  const email='demo@demo.com',password='password123!',origin=process.env.APP_URL||'https://plantedandplates-plated-and-planted.vercel.app';
+  const email='demo@demo.com',password='password123!',origin=process.env.APP_URL||'https://plantedandplates.vercel.app';
   const headers={'Content-Type':'application/json',Origin:origin};
   let rows=await db`SELECT id,"emailVerified" FROM neon_auth."user" WHERE lower(email)=${email}`;
   if(!rows.length){

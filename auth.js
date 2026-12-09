@@ -45,8 +45,9 @@ export async function getToken() {
 try {
   if (!url || !url.startsWith('https://') || url.includes('=')) throw new Error('Invalid auth URL');
   auth = createAuthClient(url);
-} catch {
+} catch (error) {
   // The public homepage remains usable if deployment configuration is missing.
+  console.error('Neon Auth client initialization failed', { message: String(error?.message || error).slice(0, 180) });
 }
 
 function setMode(next) {
@@ -116,7 +117,7 @@ async function refreshSession() {
 
 function explain(error) {
   const code = String(error?.code || '');
-  if (/ORIGIN|DOMAIN/.test(code)) return 'Login setup needs attention. Please try again later.';
+  if (/INVALID_ORIGIN|ORIGIN|DOMAIN/.test(code)) return 'Neon Auth rejected this website domain. In Neon Console → Auth → Configuration → Domains, add the exact site origin: https://plantedandplates.vercel.app. Then try again.';
   if (/VERIF/.test(code)) return 'Please verify your email using the link in your inbox, then log in.';
   if (/EXIST|TAKEN/.test(code)) return 'An account with this email may already exist. Try logging in.';
   if (/INVALID_EMAIL_OR_PASSWORD|INVALID_PASSWORD|USER_NOT_FOUND/.test(code)) return 'Check your email and password and try again.';
@@ -138,7 +139,11 @@ form.addEventListener('submit', async event => {
     const result = mode === 'signup'
       ? await auth.signUp.email({ ...credentials, name: name.value.trim(), callbackURL: window.location.origin + '/' })
       : await auth.signIn.email(credentials);
-    if (result.error) { message.textContent = explain(result.error); return; }
+    if (result.error) {
+      console.error('Neon Auth rejected login request', { code: result.error.code, status: result.error.status, name: result.error.name });
+      message.textContent = explain(result.error);
+      return;
+    }
     const session = await auth.getSession();
     password.value = '';
     if (session.error) { message.textContent = 'Your request was accepted, but we couldn’t check your session. Please try logging in.'; return; }

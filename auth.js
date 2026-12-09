@@ -152,12 +152,14 @@ form.addEventListener('submit', async event => {
         : 'Please check your inbox for a verification email, then try logging in.';
     }
   } catch (error) {
-    // Browser-to-Neon Auth requests never enter Vercel /api/app runtime logs.
-    // Keep technical details in the browser console without exposing credentials.
-    console.error('Neon Auth login request failed', { name: error?.name, message: error?.message });
-    message.textContent = error instanceof TypeError
-      ? 'The browser could not connect to Neon Auth. Check the browser Console and Network tabs for a blocked request or CORS error.'
-      : 'Login failed before the service returned a response. Open the browser Console for the error, then try again.';
+    // Neon Auth SDK network and HTTP failures reject the promise. Surface the
+    // returned diagnostic so a CORS/trusted-domain/configuration error is not
+    // disguised as a generic login failure. Never log credentials or tokens.
+    const detail = String(error?.message || error || 'Unknown authentication error').slice(0, 240);
+    const status = Number.isFinite(error?.status) ? ` (HTTP ${error.status})` : '';
+    const code = error?.code ? ` [${String(error.code).slice(0, 60)}]` : '';
+    console.error('Neon Auth login request failed', { name: error?.name, status: error?.status, code: error?.code, message: detail });
+    message.textContent = `Neon Auth error${status}${code}: ${detail}`;
   } finally {
     busy = false;
     for (const field of form.elements) field.disabled = false;

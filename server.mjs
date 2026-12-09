@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import Stripe from 'stripe';
 import { sql, ensureSchema, ensureProfile } from './db.mjs';
-import { FREE_RECIPES, DAILY_PAID_RECIPES, cleanText, ingredientList, validPreferences, recipeSchema, recipeCollectionSchema, dessertCollectionSchema, validateRecipeCollection, validateDessertCollection, farmRows } from './domain.mjs';
+import { FREE_RECIPES, DAILY_PAID_RECIPES, cleanText, ingredientList, validPreferences, recipeSchema, recipeCollectionSchema, dessertCollectionSchema, validateRecipeCollection, validateDessertCollection, farmRows, matchFarmRows } from './domain.mjs';
 
 const APP_URL = process.env.APP_URL || 'https://plantedandplates.vercel.app';
 let keySet, keySetUrl, stripeClient;
@@ -182,7 +182,9 @@ export function photonFarmElements(features) {
       opening_hours: properties.opening_hours,
       'addr:street': properties.street,
       'addr:city': properties.city,
-      'addr:postcode': properties.postcode
+      'addr:postcode': properties.postcode,
+      produce: properties.produce,
+      products: properties.products
     };
     return [{ type, id: properties.osm_id, lat, lon, tags }];
   });
@@ -213,6 +215,7 @@ async function fetchPhotonFarmData(center) {
 
 async function farmSearch(user,data) {
   const location=cleanText(data.location,160),radius=Number(data.radius);
+  const requestedIngredients=ingredientList(data.ingredients).slice(0,15);
   if(!location || ![10,25,50,100].includes(radius)) throw new HttpError(400,'Enter a city and state or ZIP code, and choose a search distance.');
   await reserve(user.id,'farms:'+new Date().toISOString().slice(0,13),30);
   const geoKey='geo:'+location.toLowerCase();let center=await cached(geoKey);
@@ -229,21 +232,25 @@ async function farmSearch(user,data) {
     if(!Number.isFinite(center.lat)||!Number.isFinite(center.lon))throw new HttpError(502,'That location could not be resolved.');
     await cache(geoKey,center,604800);
   }
-  const searchKey=`farms:${center.lat.toFixed(4)}:${center.lon.toFixed(4)}:${radius}`;
-  const prior=await cached(searchKey);if(prior)return prior;
-  const around=`around:${Math.ceil(radius*1609.344)},${center.lat},${center.lon}`;
-  const query=`[out:json][timeout:22];(nwr(${around})["shop"="farm"];nwr(${around})["amenity"="marketplace"]["name"~"farm|grower",i];);out center tags;`;
-  let result, source='OpenStreetMap contributors';
-  try {
-    result=await fetchFarmData(query);
-  } catch (error) {
-    console.warn('Overpass farm search unavailable; trying Photon fallback', { code: error.code || 'OVERPASS_UNAVAILABLE' });
-    const features=await fetchPhotonFarmData(center);
-    result={elements:photonFarmElements(features)};
-    source='OpenStreetMap contributors (Photon fallback)';
+  const searchKey=`farms:v2:${center.lat.toFixed(4)}:${center.lon.toFixed(4)}:${radius}`;
+  let answer=await cached(searchKey);
+  if(!answer){
+    const around=`around:${Math.ceil(radius*1609.344)},${center.lat},${center.lon}`;
+    const query=`[out:json][timeout:22];(nwr(${around})["shop"="farm"];nwr(${around})["amenity"="marketplace"]["name"~"farm|grower",i];);out center tags;`;
+    let result, source='OpenStreetMap contributors';
+    try {
+      result=await fetchFarmData(query);
+    } catch (error) {
+      console.warn('Overpass farm search unavailable; trying Photon fallback', { code: error.code || 'OVERPASS_UNAVAILABLE' });
+      const features=await fetchPhotonFarmData(center);
+      result={elements:photonFarmElements(features)};
+      source='OpenStreetMap contributors (Photon fallback)';
+    }
+    answer={center,radius,farms:farmRows(result.elements||[],center,radius),checkedAt:new Date().toISOString(),source,note:'Distances are straight-line miles. Community listings may be incomplete; product listings are clues, not live inventory. Contact each farm to confirm availability.'};
+    await cache(searchKey,answer,86400);
   }
-  const answer={center,radius,farms:farmRows(result.elements||[],center,radius),checkedAt:new Date().toISOString(),source,note:'Distances are straight-line miles. Community listings may be incomplete; check current opening hours and produce with each farm.'};
-  await cache(searchKey,answer,86400);return answer;
+  const farms=matchFarmRows(answer.farms,requestedIngredients);
+  return {...answer,farms,requestedIngredients};
 }
 export function subscriptionBelongsTo(session,userId) {
   return session.mode==='subscription' && session.client_reference_id===userId &&

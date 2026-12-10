@@ -15,12 +15,13 @@ dialog.innerHTML = `
     <div id="name-field" hidden><label for="account-name">Your name</label><input id="account-name" name="name" autocomplete="name" maxlength="100"></div>
     <label for="account-email">Email address</label>
     <input id="account-email" name="email" type="email" autocomplete="email" required maxlength="254">
-    <label for="account-password">Password</label>
-    <input id="account-password" name="password" type="password" autocomplete="current-password" required minlength="8" maxlength="128">
+    <div id="password-field"><label for="account-password">Password</label>
+    <input id="account-password" name="password" type="password" autocomplete="current-password" required minlength="8" maxlength="128"></div>
     <p id="account-message" role="status" aria-live="polite"></p>
     <button class="btn" id="account-submit" type="submit">Log in →</button>
   </form>
-  <button type="button" class="account-link" id="switch-account">New here? Create an account</button>`;
+  <button type="button" class="account-link" id="forgot-password">Forgot password?</button>
+  <button type="button" class="account-link" id="switch-account">New here? Create an account</button>
 document.body.append(dialog);
 
 const form = dialog.querySelector('form');
@@ -29,6 +30,8 @@ const submit = dialog.querySelector('#account-submit');
 const email = dialog.querySelector('#account-email');
 const password = dialog.querySelector('#account-password');
 const name = dialog.querySelector('#account-name');
+const passwordField = dialog.querySelector('#password-field');
+const forgotPassword = dialog.querySelector('#forgot-password');
 let mode = 'login';
 let busy = false;
 export let auth;
@@ -54,13 +57,21 @@ try {
 function setMode(next) {
   mode = next;
   const signup = mode === 'signup';
-  dialog.querySelector('#account-title').textContent = signup ? 'A place at the table.' : 'Welcome back.';
-  dialog.querySelector('#account-intro').textContent = signup ? 'Create your Planted & Plated account.' : 'Log in to your Planted & Plated account.';
+  const resetting = mode === 'reset';
+  dialog.querySelector('#account-title').textContent = signup ? 'A place at the table.' : resetting ? 'Reset your password.' : 'Welcome back.';
+  dialog.querySelector('#account-intro').textContent = signup
+    ? 'Create your Planted & Plated account.'
+    : resetting
+      ? 'We’ll send a secure password reset link to your email address.'
+      : 'Log in to your Planted & Plated account.';
   dialog.querySelector('#name-field').hidden = !signup;
+  passwordField.hidden = resetting;
+  forgotPassword.hidden = signup || resetting;
   name.required = signup;
+  password.required = !resetting;
   password.autocomplete = signup ? 'new-password' : 'current-password';
-  submit.textContent = signup ? 'Create account →' : 'Log in →';
-  dialog.querySelector('#switch-account').textContent = signup ? 'Already a member? Log in' : 'New here? Create an account';
+  submit.textContent = signup ? 'Create account →' : resetting ? 'Send reset link →' : 'Log in →';
+  dialog.querySelector('#switch-account').textContent = resetting ? 'Back to log in' : signup ? 'Already a member? Log in' : 'New here? Create an account';
   password.value = '';
   message.textContent = '';
 }
@@ -134,8 +145,21 @@ form.addEventListener('submit', async event => {
   busy = true;
   for (const field of form.elements) field.disabled = true;
   dialog.querySelector('#switch-account').disabled = true;
-  message.textContent = mode === 'signup' ? 'Creating your account…' : 'Logging in…';
+  message.textContent = mode === 'signup' ? 'Creating your account…' : mode === 'reset' ? 'Requesting a reset link…' : 'Logging in…';
   try {
+    if (mode === 'reset') {
+      const result = await auth.requestPasswordReset({
+        email: email.value.trim(),
+        redirectTo: window.location.origin + '/reset-password.html',
+      });
+      if (result.error) {
+        console.error('Neon Auth password reset request failed', { code: result.error.code, status: result.error.status });
+        message.textContent = 'We couldn’t send a reset link right now. Please try again shortly.';
+        return;
+      }
+      message.textContent = 'If an account exists for that email, a password reset link has been sent. Check your inbox and spam folder.';
+      return;
+    }
     const credentials = { email: email.value.trim(), password: password.value };
     const result = mode === 'signup'
       ? await auth.signUp.email({ ...credentials, name: name.value.trim(), callbackURL: window.location.origin + '/' })
@@ -176,7 +200,12 @@ form.addEventListener('submit', async event => {
 dialog.querySelector('.close').addEventListener('click', () => dialog.close());
 dialog.addEventListener('close', () => { password.value = ''; });
 dialog.addEventListener('click', event => { if (event.target === dialog) { const r = dialog.getBoundingClientRect(); if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) dialog.close(); } });
-dialog.querySelector('#switch-account').addEventListener('click', () => setMode(mode === 'login' ? 'signup' : 'login'));
+dialog.querySelector('#switch-account').addEventListener('click', () => setMode(mode === 'reset' ? 'login' : mode === 'login' ? 'signup' : 'login'));
+forgotPassword.addEventListener('click', () => {
+  if (busy) return;
+  setMode('reset');
+  email.focus();
+});
 window.addEventListener('focus', refreshSession);
 showUser(null);
 export const authReady = refreshSession();

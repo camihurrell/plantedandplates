@@ -21,7 +21,7 @@ dialog.innerHTML = `
     <button class="btn" id="account-submit" type="submit">Log in →</button>
   </form>
   <button type="button" class="account-link" id="forgot-password">Forgot password?</button>
-  <button type="button" class="account-link" id="switch-account">New here? Create an account</button>
+  <button type="button" class="account-link" id="switch-account">New here? Create an account</button>`;
 document.body.append(dialog);
 
 const form = dialog.querySelector('form');

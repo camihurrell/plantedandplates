@@ -13,13 +13,13 @@ dialog.innerHTML = `
   <p id="account-intro">Log in to your Planted & Plated account.</p>
   <form id="account-form">
     <div id="name-field" hidden><label for="account-name">Your name</label><input id="account-name" name="name" autocomplete="name" maxlength="100"></div>
-    <label for="account-email">Email address</label>
-    <input id="account-email" name="email" type="email" autocomplete="email" required maxlength="254">
-    <label for="account-password">Password</label>
-    <input id="account-password" name="password" type="password" autocomplete="current-password" required minlength="8" maxlength="128">
+    <div id="email-field"><label for="account-email">Email address</label><input id="account-email" name="email" type="email" autocomplete="email" required maxlength="254"></div>
+    <div id="password-field"><label id="password-label" for="account-password">Password</label><input id="account-password" name="password" type="password" autocomplete="current-password" required minlength="8" maxlength="128"></div>
+    <div id="confirm-password-field" hidden><label for="account-confirm-password">Confirm new password</label><input id="account-confirm-password" name="confirmPassword" type="password" autocomplete="new-password" minlength="8" maxlength="128"></div>
     <p id="account-message" role="status" aria-live="polite"></p>
     <button class="btn" id="account-submit" type="submit">Log in →</button>
   </form>
+  <button type="button" class="account-link" id="forgot-password">Forgot password?</button>
   <button type="button" class="account-link" id="switch-account">New here? Create an account</button>`;
 document.body.append(dialog);
 
@@ -28,6 +28,12 @@ const message = dialog.querySelector('#account-message');
 const submit = dialog.querySelector('#account-submit');
 const email = dialog.querySelector('#account-email');
 const password = dialog.querySelector('#account-password');
+const confirmPassword = dialog.querySelector('#account-confirm-password');
+const emailField = dialog.querySelector('#email-field');
+const passwordField = dialog.querySelector('#password-field');
+const confirmPasswordField = dialog.querySelector('#confirm-password-field');
+const passwordLabel = dialog.querySelector('#password-label');
+const forgotLink = dialog.querySelector('#forgot-password');
 const name = dialog.querySelector('#account-name');
 let mode = 'login';
 let busy = false;
@@ -54,14 +60,25 @@ try {
 function setMode(next) {
   mode = next;
   const signup = mode === 'signup';
-  dialog.querySelector('#account-title').textContent = signup ? 'A place at the table.' : 'Welcome back.';
-  dialog.querySelector('#account-intro').textContent = signup ? 'Create your Planted & Plated account.' : 'Log in to your Planted & Plated account.';
+  const forgot = mode === 'forgot';
+  const reset = mode === 'reset';
+  dialog.querySelector('#account-title').textContent = signup ? 'A place at the table.' : forgot ? 'Reset your password.' : reset ? 'Choose a new password.' : 'Welcome back.';
+  dialog.querySelector('#account-intro').textContent = signup ? 'Create your Planted & Plated account.' : forgot ? 'We’ll email you a secure link to choose a new password.' : reset ? 'Choose a new password for your account.' : 'Log in to your Planted & Plated account.';
   dialog.querySelector('#name-field').hidden = !signup;
+  emailField.hidden = reset;
+  email.required = !reset;
+  passwordField.hidden = forgot;
+  password.required = !forgot;
+  confirmPasswordField.hidden = !reset;
+  confirmPassword.required = reset;
   name.required = signup;
-  password.autocomplete = signup ? 'new-password' : 'current-password';
-  submit.textContent = signup ? 'Create account →' : 'Log in →';
-  dialog.querySelector('#switch-account').textContent = signup ? 'Already a member? Log in' : 'New here? Create an account';
+  passwordLabel.textContent = reset ? 'New password' : 'Password';
+  password.autocomplete = signup || reset ? 'new-password' : 'current-password';
+  submit.textContent = signup ? 'Create account →' : forgot ? 'Send reset link →' : reset ? 'Save new password →' : 'Log in →';
+  forgotLink.hidden = mode !== 'login';
+  dialog.querySelector('#switch-account').textContent = signup ? 'Already a member? Log in' : forgot || reset ? 'Back to log in' : 'New here? Create an account';
   password.value = '';
+  confirmPassword.value = '';
   message.textContent = '';
 }
 
@@ -69,7 +86,7 @@ function open(next) {
   if (busy) return;
   setMode(next);
   dialog.showModal();
-  (next === 'signup' ? name : email).focus();
+  (next === 'signup' ? name : next === 'reset' ? password : email).focus();
 }
 
 function showUser(user) {
@@ -136,6 +153,29 @@ form.addEventListener('submit', async event => {
   dialog.querySelector('#switch-account').disabled = true;
   message.textContent = mode === 'signup' ? 'Creating your account…' : 'Logging in…';
   try {
+    if (mode === 'forgot') {
+      const result = await auth.requestPasswordReset({
+        email: email.value.trim(),
+        redirectTo: window.location.origin + '/'
+      });
+      if (result.error) throw result.error;
+      message.textContent = 'If an account exists for that email, a reset link is on its way. Check your inbox and spam folder.';
+      submit.textContent = 'Email requested';
+      return;
+    }
+    if (mode === 'reset') {
+      const token = new URLSearchParams(window.location.search).get('token');
+      if (!token) { message.textContent = 'This reset link is missing its token. Request a new one.'; return; }
+      if (password.value !== confirmPassword.value) { message.textContent = 'Those passwords do not match. Please try again.'; confirmPassword.focus(); return; }
+      const result = await auth.resetPassword({ newPassword: password.value, token });
+      if (result.error) throw result.error;
+      const cleanUrl = new URL(window.location.href);
+      cleanUrl.searchParams.delete('token');
+      history.replaceState({}, '', cleanUrl.pathname + cleanUrl.search + cleanUrl.hash);
+      setMode('login');
+      message.textContent = 'Password updated. Log in with your new password.';
+      return;
+    }
     const credentials = { email: email.value.trim(), password: password.value };
     const result = mode === 'signup'
       ? await auth.signUp.email({ ...credentials, name: name.value.trim(), callbackURL: window.location.origin + '/' })
@@ -174,12 +214,17 @@ form.addEventListener('submit', async event => {
 });
 
 dialog.querySelector('.close').addEventListener('click', () => dialog.close());
-dialog.addEventListener('close', () => { password.value = ''; });
+dialog.addEventListener('close', () => { password.value = ''; confirmPassword.value = ''; });
 dialog.addEventListener('click', event => { if (event.target === dialog) { const r = dialog.getBoundingClientRect(); if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) dialog.close(); } });
-dialog.querySelector('#switch-account').addEventListener('click', () => setMode(mode === 'login' ? 'signup' : 'login'));
+forgotLink.addEventListener('click', () => setMode('forgot'));
+dialog.querySelector('#switch-account').addEventListener('click', () => {
+  if (mode === 'forgot' || mode === 'reset') setMode('login');
+  else setMode(mode === 'login' ? 'signup' : 'login');
+});
 window.addEventListener('focus', refreshSession);
 showUser(null);
 export const authReady = refreshSession();
+if (new URLSearchParams(window.location.search).has('token')) open('reset');
 document.querySelectorAll('[data-auth]').forEach(button => button.addEventListener('click', () => {
   if (signedUser) { window.location.href = '/kitchen.html'; return; }
   open(button.dataset.auth === 'signup' ? 'signup' : 'login');

@@ -14,7 +14,7 @@ recipes, favorites, recipe quotas and payment entitlements live in Neon Postgres
   markets, orchards, CSAs, food co-ops, dairies and independent producers.
   Searches open established map services and trusted national/regional directories;
   the app does not claim to maintain live inventory or a complete farm database.
-- $10/month Stripe Billing subscription with embedded Checkout; server-confirmed
+- $10/month Stripe Billing subscription with Stripe-hosted Checkout; server-confirmed
   subscription access, signed lifecycle webhooks, and cancellation/expiration revocation.
   Existing verified one-time Kitchen Pass purchases remain grandfathered.
 - Production build provisions the required demo account when Auth and DB setup
@@ -51,8 +51,8 @@ The local-food discovery page uses external search and directory links; it does 
    needed. Leave normal email verification enabled if desired.
 4. In Stripe, create a Product named **Planted & Plated Kitchen Pass** and an
    active recurring Price of **$10.00 USD every month**. Copy its `price_...`
-   ID into Vercel as `STRIPE_PRICE_ID`. Add the matching publishable key as
-   `STRIPE_PUBLISHABLE_KEY` and secret API key as `STRIPE_SECRET_KEY`.
+   ID into Vercel as `STRIPE_PRICE_ID`. Add the secret API key as `STRIPE_SECRET_KEY`. The site uses Stripe-hosted
+   Checkout, so it does not need a publishable key in Vercel.
 5. In Stripe Billing settings, enable the Customer Portal and allow customers to
    update payment methods and cancel subscriptions. The Kitchen Pass page links
    paid subscribers to this hosted portal for self-service management.
@@ -115,7 +115,7 @@ The publicly shared demo account is for sample data; don't enter private data.
 - Confirm pantry and favorites persist after reloading and on a second session.
 - Generate a useful real recipe and test exclusions/servings.
 - Search a known town at two radii and verify source links.
-- Run the embedded Stripe test subscription, confirm `active` entitlement, test cancellation/expiration webhook revocation, and verify a fresh account cannot generate recipes until subscribing.
+- Run the Stripe-hosted test subscription, confirm `active` entitlement, test cancellation/expiration webhook revocation, and verify a fresh account cannot generate recipes until subscribing.
 - Test the already-existing demo login and full feature access.
 - Create genuine test accounts, including a fresh one before the screenshot.
 - Capture Neon users table and prepare the one-page document with live and repo

@@ -163,14 +163,10 @@ $('#manage-subscription-button').addEventListener('click',async()=>{
 $('#checkout-button').addEventListener('click',async()=>{
   const button=$('#checkout-button');button.disabled=true;$('#pass-status').textContent='Preparing secure monthly checkout…';
   try{
-    if(typeof window.Stripe!=='function')throw new Error('Stripe.js could not load. Please refresh and try again.');
     const result=await api('checkout','POST',{});
-    if(!result.clientSecret||!result.publishableKey)throw new Error('Stripe embedded checkout is not fully configured.');
-    const stripe=window.Stripe(result.publishableKey);
-    embeddedCheckout=await stripe.initEmbeddedCheckout({clientSecret:result.clientSecret});
-    $('#stripe-checkout').hidden=false;
-    embeddedCheckout.mount('#stripe-checkout');
-    button.hidden=true;
-    $('#pass-status').textContent='Complete your secure $10/month subscription below.';
+    const target=new URL(result.url);
+    if(target.protocol!=='https:'||target.hostname!=='checkout.stripe.com')throw new Error('Stripe checkout could not be opened securely.');
+    $('#pass-status').textContent='Opening secure Stripe checkout…';
+    window.location.assign(target.href);
   }catch(error){$('#pass-status').textContent=error.message;button.disabled=false;}
 });

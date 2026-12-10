@@ -32,13 +32,18 @@ export function isAllowedOrigin(origin, env = process.env) {
   }
   return allowed.has(requestOrigin);
 }
+export function appOriginForRequest(req, env = process.env) {
+  const requestOrigin = originOf(req.headers.origin);
+  if (requestOrigin && isAllowedOrigin(requestOrigin, env)) return requestOrigin;
+  const deploymentOrigin = originOf(env.VERCEL_URL);
+  if (deploymentOrigin) return deploymentOrigin;
+  return originOf(env.APP_URL || APP_URL) || APP_URL;
+}
 export class HttpError extends Error { constructor(status,message,code='REQUEST_FAILED'){super(message);this.status=status;this.code=code;} }
 export function stripeConfiguration(env = process.env) {
   const secretKey = env.STRIPE_SECRET_KEY || '';
-  const publishableKey = env.STRIPE_PUBLISHABLE_KEY || '';
   const secretMode = secretKey.match(/^(?:sk|rk)_(test|live)_/)?.[1] || null;
-  const publishableMode = publishableKey.match(/^pk_(test|live)_/)?.[1] || null;
-  const checkout = Boolean(secretMode && publishableMode && secretMode === publishableMode && env.STRIPE_PRICE_ID);
+  const checkout = Boolean(secretMode && env.STRIPE_PRICE_ID);
   const webhook = Boolean(env.STRIPE_WEBHOOK_SECRET);
   return { checkout, webhook, payments: checkout && webhook, mode: checkout ? secretMode : null };
 }
@@ -454,13 +459,14 @@ export default async function handler(req,res) {
         throw new HttpError(503,'The configured Stripe price must be an active $10 USD monthly recurring price.','INVALID_SUBSCRIPTION_PRICE');
       await reserve(user.id,'checkout:'+new Date().toISOString().slice(0,13),8);
       const session=await stripe().checkout.sessions.create({
-        ui_mode:'embedded',mode:'subscription',client_reference_id:user.id,customer_email:user.email,
+        mode:'subscription',client_reference_id:user.id,customer_email:user.email,
         metadata:{user_id:user.id},subscription_data:{metadata:{user_id:user.id}},
         line_items:[{price:price.id,quantity:1}],
-        return_url:APP_URL+'/kitchen.html?checkout=success&session_id={CHECKOUT_SESSION_ID}'
+        success_url:appOriginForRequest(req)+'/kitchen.html?checkout=success&session_id={CHECKOUT_SESSION_ID}',
+        cancel_url:appOriginForRequest(req)+'/kitchen.html?checkout=cancelled#pass'
       });
-      if(!session.client_secret)throw new HttpError(502,'Stripe did not return an embedded checkout session. Please try again.');
-      output={clientSecret:session.client_secret,publishableKey:process.env.STRIPE_PUBLISHABLE_KEY};
+      if(!session.url)throw new HttpError(502,'Stripe did not return a hosted checkout URL. Please try again.');
+      output={url:session.url};
     }
     if(action==='confirm'){
       const data=await body(req);if(!/^cs_[a-zA-Z0-9_]+$/.test(data.sessionId||''))throw new HttpError(400,'Invalid checkout reference.');
